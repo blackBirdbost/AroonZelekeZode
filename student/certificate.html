@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Certificate</title>
+<style>
+body{font-family:Georgia,serif;background:#f1f5f9;margin:0;padding:14px}
+.wrap{max-width:460px;margin:auto}
+a.back{color:#2563eb;font-size:14px;text-decoration:none;font-family:sans-serif}
+.cert{background:#fffdf5;border:6px double #b45309;border-radius:6px;padding:26px 18px;text-align:center;margin-top:12px}
+.cert h1{font-size:22px;margin:0;color:#92400e;letter-spacing:1px}
+.cert .s{font-size:13px;color:#78350f;margin:6px 0 16px}
+.cert .name{font-size:26px;font-weight:bold;color:#0f172a;margin:8px 0;word-break:break-word}
+.cert .line{font-size:15px;color:#334155;margin:6px 0;word-break:break-word}
+.cert .pct{font-size:44px;font-weight:bold;color:#b45309;margin:10px 0 0}
+.cert .rate{font-size:18px;color:#92400e}
+.cert .d{font-size:12px;color:#78350f;margin-top:18px}
+button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-family:sans-serif}
+#msg{color:#b45309;font-size:14px;font-family:sans-serif}
+@media print{body{background:#fff}a.back,button,#msg{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="dashboard.html">&larr; Dashboard</a>
+<p id="msg">Loading...</p>
+<div id="box"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function rating(p) {
+  if (p >= 90) return "Excellent";
+  if (p >= 80) return "Very Good";
+  if (p >= 65) return "Good";
+  if (p >= 50) return "Fair";
+  return "Needs Improvement";
+}
+
+guard("student", "../").then(async p => {
+  if (!p) return;
+  const { data, error } = await db.from("results")
+    .select("*, chapters(name, subjects(name)), subjects(name)")
+    .eq("user_id", p.id)
+    .in("mode", ["exam", "mock"])
+    .order("percent", { ascending: false })
+    .limit(1);
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  const r = data && data[0];
+  if (!r || r.percent < 50) {
+    $("msg").textContent = "No certificate yet. Score 50% or more in an Exam or Mock Exam to earn one.";
+    return;
+  }
+  $("msg").textContent = "";
+  const subject = r.mode === "mock"
+    ? (r.subjects ? r.subjects.name : "")
+    : (r.chapters && r.chapters.subjects ? r.chapters.subjects.name : "");
+  const what = r.mode === "mock" ? "Mock Exam" : "Exam" + (r.chapters ? " - " + r.chapters.name : "");
+  $("box").innerHTML =
+    '<div class="cert"><h1>CERTIFICATE OF ACHIEVEMENT</h1>' +
+    '<div class="s">Secondary School Exam Training</div>' +
+    '<div class="line">This is awarded to</div>' +
+    '<div class="name">' + esc(p.full_name) + '</div>' +
+    '<div class="line">' + esc(p.school) + ' - Grade ' + esc(p.grade) + '</div>' +
+    '<div class="line">for the result in ' + esc(subject) + '</div>' +
+    '<div class="line">' + esc(what) + '</div>' +
+    '<div class="pct">' + r.percent + '%</div>' +
+    '<div class="rate">' + rating(r.percent) + '</div>' +
+    '<div class="d">' + new Date(r.created_at).toLocaleDateString() + '</div></div>' +
+    '<button id="pr">Print / Save as PDF</button>';
+  $("pr").onclick = () => window.print();
+});
+</script>
+</body>
+</html>
