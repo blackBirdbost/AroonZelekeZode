@@ -30,13 +30,19 @@ a{display:block;text-align:center;margin-top:12px;font-size:14px}
 document.getElementById("btn").onclick = async () => {
   const msg = document.getElementById("msg");
   msg.textContent = "Please wait...";
-  const { error } = await db.auth.signInWithPassword({
-    email: document.getElementById("email").value.trim(),
-    password: document.getElementById("password").value
-  });
-  if (error) { msg.textContent = "Wrong email or password."; return; }
-  const p = await getMyProfile();
-  location.href = whereTo(p, "");
+  try {
+    const { error } = await db.auth.signInWithPassword({
+      email: document.getElementById("email").value.trim(),
+      password: document.getElementById("password").value
+    });
+    if (error) { msg.textContent = "Wrong email or password."; return; }
+    const { data: { session } } = await db.auth.getSession();
+    const { data: p, error: pe } = await db.from("profiles").select("*").eq("id", session.user.id).single();
+    if (pe || !p) { msg.textContent = "Profile error: " + (pe ? pe.message : "no row"); return; }
+    location.href = whereTo(p, "");
+  } catch (e) {
+    msg.textContent = "Code error: " + e.message;
+  }
 };
 </script>
 </body>
