@@ -11,6 +11,8 @@ h2{margin:6px 0 10px}
 label{display:block;margin-top:10px;font-size:14px;color:#94a3b8}
 input,select,textarea{width:100%;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
 textarea{min-height:220px;font-family:monospace;font-size:14px}
+input[type="file"]{padding:8px;font-size:14px}
+.hint{font-size:12px;color:#94a3b8;margin-top:4px;line-height:1.4}
 .chk{display:flex;align-items:center;gap:8px;margin-top:12px;color:#e2e8f0}
 .chk input{width:auto;margin:0}
 button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;font-size:16px;color:#fff;background:#2563eb}
@@ -53,6 +55,10 @@ button:disabled{background:#475569}
 <option value="past">Past Paper</option>
 </select></label>
 
+<label>Import from CSV file (optional)
+<input type="file" id="csvFile" accept=".csv,text/csv"></label>
+<div class="hint">CSV columns: question, option_a, option_b, option_c, option_d, answer, explanation, difficulty (header row optional). Selecting a CSV loads it into the preview automatically.</div>
+
 <label>Paste questions
 <textarea id="paste" placeholder="Q: Question text?
 A) ... B) ... C) ... D) ...
@@ -79,22 +85,121 @@ let parsed = [];
 
 function setMsg(t) { $("msg").textContent = t; }
 
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [], cell = "", inQuotes = false;
+  const clean = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        row.push(cell.trim());
+        cell = "";
+      } else if (ch === "\n") {
+        row.push(cell.trim());
+        if (row.some(x => x !== "")) rows.push(row);
+        row = [];
+        cell = "";
+      } else {
+        cell += ch;
+      }
+    }
+  }
+  if (cell !== "" || row.length) {
+    row.push(cell.trim());
+    if (row.some(x => x !== "")) rows.push(row);
+  }
+  return rows;
+}
+
+function parseCsvQuestions(text) {
+  const raw = parseCsvRows(text);
+  if (!raw.length) return [];
+  const first = raw[0].map(c => c.toLowerCase());
+  const hasHeader = first.includes("question") || first.includes("answer") || first.includes("option_a");
+  let idx = { q: 0, a: 1, b: 2, c: 3, d: 4, ans: 5, ex: 6, diff: 7 };
+  let start = 0;
+  if (hasHeader) {
+    start = 1;
+    idx = {
+      q: first.findIndex(h => h === "question" || h === "q"),
+      a: first.findIndex(h => h === "option_a" || h === "a"),
+      b: first.findIndex(h => h === "option_b" || h === "b"),
+      c: first.findIndex(h => h === "option_c" || h === "c"),
+      d: first.findIndex(h => h === "option_d" || h === "d"),
+      ans: first.findIndex(h => h === "answer" || h === "correct"),
+      ex: first.findIndex(h => h === "explanation"),
+      diff: first.findIndex(h => h === "difficulty")
+    };
+  }
+  const get = (r, pos) => (pos >= 0 && pos < r.length ? (r[pos] || "").trim() : "");
+  const out = [];
+  for (let i = start; i < raw.length; i++) {
+    const r = raw[i];
+    const errors = [];
+    const question = get(r, idx.q);
+    const a = get(r, idx.a);
+    const b = get(r, idx.b);
+    const c = get(r, idx.c);
+    const d = get(r, idx.d);
+    const rawAns = get(r, idx.ans).toUpperCase().replace(/[^A-Z]/g, "");
+    const answer = ["A", "B", "C", "D"].includes(rawAns) ? rawAns : "";
+    const explanation = get(r, idx.ex);
+    const rawDiff = get(r, idx.diff).toLowerCase();
+    const difficulty = ["easy", "medium", "hard"].includes(rawDiff)
+      ? rawDiff[0].toUpperCase() + rawDiff.slice(1)
+      : "";
+
+    if (!question) errors.push("Question text is empty");
+    if (!a || !b || !c || !d) errors.push("Need all four options (A, B, C, D)");
+    if (!answer) errors.push("Answer must be A, B, C or D");
+    out.push({ question, a, b, c, d, answer, explanation, difficulty, errors });
+  }
+  return out;
+}
+
 $("grade").onchange = () => {
   $("streamBox").style.display = Number($("grade").value) >= 11 ? "block" : "none";
 };
 
-$("previewBtn").onclick = () => {
-  parsed = parseQuestions($("paste").value);
-  render();
+$("csvFile").onchange = async e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    parsed = parseCsvQuestions(text);
+    setMsg("Loaded " + parsed.length + " row(s) from " + file.name + ".");
+    render(true);
+  } catch (err) {
+    setMsg("CSV read error: " + err.message);
+  }
 };
 
-function render() {
+$("previewBtn").onclick = () => {
+  $("csvFile").value = "";
+  parsed = parseQuestions($("paste").value);
+  setMsg("");
+  render(false);
+};
+
+function render(fromCsv) {
   const list = $("preview");
   list.innerHTML = "";
   const good = parsed.filter(q => q.errors.length === 0).length;
   $("summary").textContent = parsed.length
     ? good + " valid, " + (parsed.length - good) + " with errors (errors are not saved)"
-    : "No questions found. Each question must start with Q:";
+    : (fromCsv ? "No questions found in CSV file." : "No questions found. Each question must start with Q:");
   $("saveBtn").disabled = good === 0;
   parsed.forEach((q, i) => {
     const d = document.createElement("div");
@@ -170,8 +275,9 @@ $("saveBtn").onclick = async () => {
 
     const skipped = parsed.length - good.length;
     $("paste").value = "";
+    $("csvFile").value = "";
     parsed = [];
-    render();
+    render(false);
     setMsg("Saved " + rows.length + " questions." + (skipped ? " Skipped " + skipped + " invalid." : ""));
   } catch (err) {
     setMsg("Error: " + err.message);
