@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 10px}
+select{width:100%;padding:10px;margin-bottom:10px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:12px}
+.q{font-weight:bold;word-break:break-word}
+.note{background:#0f172a;border-radius:8px;padding:8px;margin-top:8px;font-size:14px;word-break:break-word}
+.meta{font-size:12px;color:#94a3b8;margin-top:6px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btns a,.btns button{flex:1 1 30%;text-align:center;padding:10px;border:0;border-radius:8px;font-size:14px;color:#fff;background:#2563eb;text-decoration:none;box-sizing:border-box}
+.btns button.green{background:#16a34a}
+.btns button.gray{background:#475569}
+#msg{color:#fbbf24;font-size:14px;word-break:break-word}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>Reported Questions</h2>
+<select id="filter">
+<option value="open">Open</option>
+<option value="fixed">Fixed</option>
+<option value="dismissed">Dismissed</option>
+</select>
+<p id="msg">Loading...</p>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function load() {
+  $("msg").textContent = "Loading...";
+  const { data, error } = await db.from("reports")
+    .select("*, questions(id, question), profiles(full_name)")
+    .eq("status", $("filter").value)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  $("msg").textContent = data.length ? data.length + " report(s)" : "Nothing here.";
+  const list = $("list");
+  list.innerHTML = "";
+  data.forEach(r => {
+    const d = document.createElement("div");
+    d.className = "card";
+    const qt = r.questions ? r.questions.question : "(question deleted)";
+    let b = "";
+    if (r.questions) b += '<a href="questions.html?q=' + r.questions.id + '">Edit question</a>';
+    if (r.status === "open") {
+      b += '<button class="green" data-s="fixed" data-id="' + r.id + '">Mark fixed</button>';
+      b += '<button class="gray" data-s="dismissed" data-id="' + r.id + '">Dismiss</button>';
+    } else {
+      b += '<button class="gray" data-s="open" data-id="' + r.id + '">Reopen</button>';
+    }
+    d.innerHTML =
+      '<div class="q">' + esc(qt) + '</div>' +
+      '<div class="note">' + esc(r.note || "(no note)") + '</div>' +
+      '<div class="meta">By ' + esc(r.profiles ? r.profiles.full_name : "unknown") + ' - ' + new Date(r.created_at).toLocaleString() + '</div>' +
+      '<div class="btns">' + b + '</div>';
+    list.appendChild(d);
+  });
+}
+
+$("filter").onchange = load;
+$("list").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  b.disabled = true;
+  const { error } = await db.from("reports").update({ status: b.dataset.s }).eq("id", Number(b.dataset.id));
+  if (error) { $("msg").textContent = "Error: " + error.message; b.disabled = false; return; }
+  load();
+});
+
+guard("admin", "../").then(p => { if (p) load(); });
+</script>
+</body>
+</html>
