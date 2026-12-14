@@ -127,7 +127,7 @@ function parseCsvQuestions(text) {
   const raw = parseCsvRows(text);
   if (!raw.length) return [];
   const first = raw[0].map(c => c.toLowerCase());
-  const hasHeader = first.includes("question") || first.includes("answer") || first.includes("option_a");
+  const hasHeader = first.includes("question") || first.includes("answer") || first.includes("ans") || first.includes("correct_answer") || first.includes("option_a");
   let idx = { q: 0, a: 1, b: 2, c: 3, d: 4, ans: 5, ex: 6, diff: 7 };
   let start = 0;
   if (hasHeader) {
@@ -138,7 +138,7 @@ function parseCsvQuestions(text) {
       b: first.findIndex(h => h === "option_b" || h === "b"),
       c: first.findIndex(h => h === "option_c" || h === "c"),
       d: first.findIndex(h => h === "option_d" || h === "d"),
-      ans: first.findIndex(h => h === "answer" || h === "correct"),
+      ans: first.findIndex(h => h === "answer" || h === "ans" || h === "correct_answer" || h === "correct" || h === "key"),
       ex: first.findIndex(h => h === "explanation"),
       diff: first.findIndex(h => h === "difficulty")
     };
