@@ -25,6 +25,8 @@ a.back{color:#2563eb;font-size:14px;text-decoration:none}
 .big{font-size:42px;font-weight:bold;text-align:center;margin:10px 0 0}
 .rate{text-align:center;font-size:18px;margin:4px 0 14px;color:#334155}
 .btn2{display:block;width:100%;text-align:center;box-sizing:border-box;margin-top:10px;padding:13px;border-radius:10px;background:#fff;border:1px solid #2563eb;color:#2563eb;font-size:16px;text-decoration:none}
+.saved{text-align:center;font-size:13px;color:#16a34a;margin-top:10px}
+.saved.bad{color:#b45309}
 #msg{color:#b45309;font-size:14px}
 </style>
 </head>
@@ -132,15 +134,33 @@ async function report() {
   $("repBtn").disabled = true;
 }
 
-function finish() {
+async function finish() {
   const pct = Math.round(score / qs.length * 100);
   $("app").innerHTML =
     '<div class="card"><div class="big">' + pct + '%</div>' +
     '<div class="rate">' + rating(pct) + '</div>' +
     '<div style="text-align:center;color:#475569">You got ' + score + ' of ' + qs.length + ' correct</div></div>' +
+    '<div class="saved" id="saved">Saving result...</div>' +
     '<button class="next" id="again">Practice again</button>' +
+    '<a class="btn2" href="history.html">My results</a>' +
     '<a class="btn2" href="subjects.html">Back to subjects</a>';
   $("again").onclick = () => { qs = shuffle(qs); i = 0; score = 0; show(); };
+  try {
+    const r = await db.from("results").insert({
+      user_id: me.id,
+      chapter_id: chapterId,
+      kind: kind,
+      mode: "practice",
+      score: score,
+      total: qs.length,
+      percent: pct
+    });
+    if (r.error) throw r.error;
+    $("saved").textContent = "Result saved";
+  } catch (err) {
+    $("saved").className = "saved bad";
+    $("saved").textContent = "Could not save result: " + err.message;
+  }
 }
 
 guard("student", "../").then(p => {
