@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload Questions</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 10px}
+label{display:block;margin-top:10px;font-size:14px;color:#94a3b8}
+input,select,textarea{width:100%;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
+textarea{min-height:220px;font-family:monospace;font-size:14px}
+.chk{display:flex;align-items:center;gap:8px;margin-top:12px;color:#e2e8f0}
+.chk input{width:auto;margin:0}
+button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;font-size:16px;color:#fff;background:#2563eb}
+button.save{background:#16a34a}
+button:disabled{background:#475569}
+#msg{color:#fbbf24;font-size:14px;margin-top:10px;word-break:break-word}
+#summary{margin-top:14px;font-size:14px;color:#94a3b8}
+.q{background:#1e293b;border-radius:10px;padding:12px;margin-top:10px;font-size:14px;border-left:4px solid #16a34a}
+.q.bad{border-left-color:#dc2626}
+.q .t{font-weight:bold;margin-bottom:6px}
+.opt{padding:3px 6px;border-radius:6px}
+.opt.right{background:#14532d}
+.err{color:#f87171;margin-top:6px}
+.ex{color:#94a3b8;margin-top:6px;font-style:italic}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>Upload Questions</h2>
+
+<label>Grade
+<select id="grade"><option value="">Select</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
+
+<label id="streamBox" style="display:none">Stream
+<select id="stream"><option value="">Select</option><option value="natural">Natural</option><option value="social">Social</option></select></label>
+
+<label>Subject (type new or pick existing)
+<input id="subject" list="subjectList" placeholder="e.g. Biology"></label>
+<datalist id="subjectList"></datalist>
+
+<label>Chapter
+<input id="chapter" placeholder="e.g. Chapter 1: Cell"></label>
+
+<label>Type
+<select id="kind">
+<option value="quiz">Quiz</option>
+<option value="mid">Mid</option>
+<option value="final">Final</option>
+<option value="tricky">Tricky Questions</option>
+<option value="past">Past Paper</option>
+</select></label>
+
+<label>Paste questions
+<textarea id="paste" placeholder="Q: Question text?
+A) ... B) ... C) ... D) ...
+Answer: B
+Explanation: (optional)
+Difficulty: Easy"></textarea></label>
+
+<div class="chk"><input type="checkbox" id="replace"><span>Replace existing questions of this type in this chapter</span></div>
+
+<button id="previewBtn">Preview</button>
+<div id="summary"></div>
+<div id="preview"></div>
+<button id="saveBtn" class="save" disabled>Save valid questions</button>
+<p id="msg"></p>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/parser.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let parsed = [];
+
+function setMsg(t) { $("msg").textContent = t; }
+
+$("grade").onchange = () => {
+  $("streamBox").style.display = Number($("grade").value) >= 11 ? "block" : "none";
+};
+
+$("previewBtn").onclick = () => {
+  parsed = parseQuestions($("paste").value);
+  render();
+};
+
+function render() {
+  const list = $("preview");
+  list.innerHTML = "";
+  const good = parsed.filter(q => q.errors.length === 0).length;
+  $("summary").textContent = parsed.length
+    ? good + " valid, " + (parsed.length - good) + " with errors (errors are not saved)"
+    : "No questions found. Each question must start with Q:";
+  $("saveBtn").disabled = good === 0;
+  parsed.forEach((q, i) => {
+    const d = document.createElement("div");
+    d.className = "q" + (q.errors.length ? " bad" : "");
+    let h = '<div class="t">' + (i + 1) + ". " + esc(q.question) + "</div>";
+    ["a", "b", "c", "d"].forEach(k => {
+      const right = q.answer === k.toUpperCase();
+      h += '<div class="opt' + (right ? " right" : "") + '">' + k.toUpperCase() + ") " + esc(q[k]) + "</div>";
+    });
+    if (q.explanation) h += '<div class="ex">' + esc(q.explanation) + "</div>";
+    if (q.difficulty) h += '<div class="ex">Difficulty: ' + esc(q.difficulty) + "</div>";
+    if (q.errors.length) h += '<div class="err">' + q.errors.map(esc).join("; ") + "</div>";
+    d.innerHTML = h;
+    list.appendChild(d);
+  });
+}
+
+$("saveBtn").onclick = async () => {
+  const subject = $("subject").value.trim();
+  const chapter = $("chapter").value.trim();
+  const grade = Number($("grade").value);
+  const stream = grade >= 11 ? $("stream").value : null;
+  if (!grade || !subject || !chapter || (grade >= 11 && !stream)) {
+    setMsg("Fill grade, stream, subject and chapter first.");
+    return;
+  }
+  const good = parsed.filter(q => q.errors.length === 0);
+  if (!good.length) return;
+  $("saveBtn").disabled = true;
+  setMsg("Saving...");
+  try {
+    let sq = db.from("subjects").select("id").eq("name", subject).eq("grade", grade);
+    sq = stream ? sq.eq("stream", stream) : sq.is("stream", null);
+    let { data: s, error: e1 } = await sq.maybeSingle();
+    if (e1) throw e1;
+    if (!s) {
+      const r = await db.from("subjects").insert({ name: subject, grade: grade, stream: stream }).select("id").single();
+      if (r.error) throw r.error;
+      s = r.data;
+    }
+
+    let { data: c, error: e2 } = await db.from("chapters").select("id").eq("subject_id", s.id).eq("name", chapter).maybeSingle();
+    if (e2) throw e2;
+    if (!c) {
+      const cnt = await db.from("chapters").select("id", { count: "exact", head: true }).eq("subject_id", s.id);
+      const r = await db.from("chapters").insert({ subject_id: s.id, name: chapter, position: (cnt.count || 0) + 1 }).select("id").single();
+      if (r.error) throw r.error;
+      c = r.data;
+    }
+
+    const kind = $("kind").value;
+    if ($("replace").checked) {
+      const del = await db.from("questions").delete().eq("chapter_id", c.id).eq("kind", kind);
+      if (del.error) throw del.error;
+    }
+
+    const rows = good.map(q => ({
+      chapter_id: c.id,
+      kind: kind,
+      question: q.question,
+      option_a: q.a,
+      option_b: q.b,
+      option_c: q.c,
+      option_d: q.d,
+      answer: q.answer,
+      explanation: q.explanation || null,
+      difficulty: q.difficulty || null
+    }));
+    for (let i = 0; i < rows.length; i += 100) {
+      const ins = await db.from("questions").insert(rows.slice(i, i + 100));
+      if (ins.error) throw ins.error;
+    }
+
+    const skipped = parsed.length - good.length;
+    $("paste").value = "";
+    parsed = [];
+    render();
+    setMsg("Saved " + rows.length + " questions." + (skipped ? " Skipped " + skipped + " invalid." : ""));
+  } catch (err) {
+    setMsg("Error: " + err.message);
+    $("saveBtn").disabled = false;
+  }
+};
+
+guard("admin", "../").then(async p => {
+  if (!p) return;
+  const { data } = await db.from("subjects").select("name");
+  const names = [...new Set((data || []).map(x => x.name))];
+  $("subjectList").innerHTML = names.map(n => '<option value="' + esc(n) + '">').join("");
+});
+</script>
+</body>
+</html>
