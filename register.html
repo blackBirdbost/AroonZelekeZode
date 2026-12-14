@@ -1,1 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secondary School Exam Training</title>
+<style>
+body{font-family:sans-serif;background:#f1f5f9;margin:0;padding:16px}
+.card{max-width:420px;margin:auto;background:#fff;padding:20px;border-radius:14px}
+h1{font-size:20px;text-align:center;margin:0}
+.quote{font-size:13px;text-align:center;color:#555;margin:8px 0 16px;font-style:italic}
+label{display:block;margin-top:12px;font-size:14px}
+input,select,textarea{width:100%;padding:10px;margin-top:4px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box;font-size:16px}
+.err{color:#c00;font-size:12px;min-height:14px}
+button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:16px}
+button:disabled{background:#9ca3af}
+#done{display:none;text-align:center}
+.badge{width:160px;height:160px;border-radius:50%;background:#2563eb;color:#fff;margin:16px auto;display:flex;flex-direction:column;justify-content:center;padding:10px;box-sizing:border-box}
+</style>
+</head>
+<body>
+<div class="card">
+<div id="formBox">
+<h1>Secondary School Exam Training</h1>
+<p class="quote">"Every page you study today is a door you open tomorrow."</p>
+<form id="f" novalidate>
+<label>Full name<input id="fullName"><div class="err" id="fullNameE"></div></label>
+<label>Age<input id="age" inputmode="numeric"><div class="err" id="ageE"></div></label>
+<label>Gender<select id="gender"><option value="">Select</option><option>Male</option><option>Female</option></select><div class="err" id="genderE"></div></label>
+<label>Phone<input id="phone" inputmode="numeric"><div class="err" id="phoneE"></div></label>
+<label>Email<input id="email" type="email"><div class="err" id="emailE"></div></label>
+<label>School<input id="school"><div class="err" id="schoolE"></div></label>
+<label>Grade<select id="grade"><option value="">Select</option><option>9</option><option>10</option><option>11</option><option>12</option></select><div class="err" id="gradeE"></div></label>
+<label id="streamBox" style="display:none">Stream<select id="stream"><option value="">Select</option><option value="natural">Natural</option><option value="social">Social</option></select><div class="err" id="streamE"></div></label>
+<label>Password<input id="password" type="password"><div class="err" id="passwordE"></div></label>
+<label>Confirm password<input id="confirm" type="password"><div class="err" id="confirmE"></div></label>
+<label>Transaction ID<input id="txid"><div class="err" id="txidE"></div></label>
+<label>Paste payment message<textarea id="paymsg" rows="3"></textarea><div class="err" id="paymsgE"></div></label>
+<button id="btn" disabled>Register</button>
+<p id="msg" class="err"></p>
+</form>
+</div>
+<div id="done">
+<h2>Well Come To Aroon Zeleke TE</h2>
+<div class="badge"><b id="bName"></b><span id="bSchool"></span></div>
+<p>Registration received. Please wait for admin approval.</p>
+</div>
+</div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const rules = {
+  fullName: [v => /^\p{L}+(\s+\p{L}+)+$/u.test(v.trim()), "Letters only, at least 2 words"],
+  age: [v => /^\d+$/.test(v) && v >= 12 && v <= 30, "Age must be 12 to 30"],
+  gender: [v => v !== "", "Select gender"],
+  phone: [v => /^\d{10}$/.test(v), "Phone must be exactly 10 digits"],
+  email: [v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Enter a valid email"],
+  school: [v => /^[\p{L}\p{N}\s]+$/u.test(v) && v.trim() !== "", "Letters, numbers, spaces only"],
+  grade: [v => v !== "", "Select grade"],
+  stream: [v => Number($("grade").value) < 11 || v !== "", "Select stream"],
+  password: [v => v.length >= 8, "At least 8 characters"],
+  confirm: [v => v === $("password").value, "Passwords do not match"],
+  txid: [v => /^[A-Za-z0-9]{6,}$/.test(v.trim()), "Letters/numbers, 6+ characters"],
+  paymsg: [v => v.trim().length >= 10, "Paste the payment message"]
+};
+const touched = {};
+function check() {
+  $("streamBox").style.display = Number($("grade").value) >= 11 ? "block" : "none";
+  let ok = true;
+  for (const id in rules) {
+    const good = rules[id][0]($(id).value);
+    if (!good) ok = false;
+    $(id + "E").textContent = (!good && touched[id]) ? rules[id][1] : "";
+  }
+  $("btn").disabled = !ok;
+}
+for (const id in rules) {
+  $(id).addEventListener("input", () => { touched[id] = true; check(); });
+  $(id).addEventListener("change", () => { touched[id] = true; check(); });
+}
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("btn").disabled = true;
+  $("msg").textContent = "Please wait...";
+  const grade = Number($("grade").value);
+  const { data, error } = await db.auth.signUp({
+    email: $("email").value.trim(),
+    password: $("password").value,
+    options: { data: {
+      full_name: $("fullName").value.trim(),
+      age: $("age").value,
+      gender: $("gender").value,
+      phone: $("phone").value,
+      school: $("school").value.trim(),
+      grade: grade,
+      stream: grade >= 11 ? $("stream").value : ""
+    } }
+  });
+  if (error) {
+    $("msg").textContent = "Could not register. This email or phone may already be used.";
+    $("btn").disabled = false;
+    return;
+  }
+  const { error: pe } = await db.from("payment_requests").insert({
+    user_id: data.user.id,
+    transaction_id: $("txid").value.trim(),
+    message_text: $("paymsg").value.trim()
+  });
+  await db.auth.signOut();
+  if (pe) {
+    $("msg").textContent = "Account created, but this Transaction ID was already used. Contact admin.";
+    return;
+  }
+  $("bName").textContent = $("fullName").value.trim();
+  $("bSchool").textContent = $("school").value.trim();
+  $("formBox").style.display = "none";
+  $("done").style.display = "block";
+});
+check();
+</script>
+</body>
+</html>
