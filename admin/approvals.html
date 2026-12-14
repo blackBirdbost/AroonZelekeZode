@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approvals</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+h2{margin:4px 0 12px}
+a{color:#38bdf8}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:14px}
+.row{font-size:14px;margin:3px 0}
+.row b{color:#94a3b8;font-weight:normal}
+.pay{background:#0f172a;border-radius:8px;padding:8px;margin-top:8px;font-size:13px;white-space:pre-wrap;word-break:break-word}
+.btns{display:flex;gap:8px;margin-top:10px}
+button{flex:1;padding:10px;border:0;border-radius:8px;font-size:15px;color:#fff}
+.ok{background:#16a34a}.no{background:#dc2626}
+input{width:100%;padding:8px;margin-top:8px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box;font-size:15px}
+#msg{color:#fbbf24;font-size:14px}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>Pending Students</h2>
+<p id="msg">Loading...</p>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const msg = document.getElementById("msg");
+
+async function load() {
+  const { data, error } = await db
+    .from("profiles")
+    .select("*, payment_requests(*)")
+    .eq("status", "pending")
+    .eq("role", "student")
+    .order("created_at", { ascending: true });
+  if (error) { msg.textContent = "Error: " + error.message; return; }
+  msg.textContent = data.length ? data.length + " waiting" : "No pending students.";
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  data.forEach(s => {
+    const pay = (s.payment_requests && s.payment_requests[0]) || {};
+    const d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML =
+      '<div class="row"><b>Name:</b> ' + esc(s.full_name) + '</div>' +
+      '<div class="row"><b>School:</b> ' + esc(s.school) + '</div>' +
+      '<div class="row"><b>Grade:</b> ' + esc(s.grade) + (s.stream ? ' (' + esc(s.stream) + ')' : '') + '</div>' +
+      '<div class="row"><b>Phone:</b> ' + esc(s.phone) + '</div>' +
+      '<div class="row"><b>Email:</b> ' + esc(s.email) + '</div>' +
+      '<div class="row"><b>Transaction ID:</b> ' + esc(pay.transaction_id) + '</div>' +
+      '<div class="pay">' + esc(pay.message_text) + '</div>' +
+      '<input placeholder="Reject reason (needed to reject)" id="r' + s.id + '">' +
+      '<div class="btns">' +
+      '<button class="ok" onclick="approve(\'' + s.id + '\',' + (pay.id || 0) + ')">Approve</button>' +
+      '<button class="no" onclick="reject(\'' + s.id + '\',' + (pay.id || 0) + ')">Reject</button>' +
+      '</div>';
+    list.appendChild(d);
+  });
+}
+
+async function approve(id, payId) {
+  const exp = new Date();
+  exp.setMonth(exp.getMonth() + 3);
+  const { error } = await db.from("profiles")
+    .update({ status: "approved", expires_at: exp.toISOString(), reject_reason: null })
+    .eq("id", id);
+  if (error) { msg.textContent = "Error: " + error.message; return; }
+  if (payId) await db.from("payment_requests").update({ status: "approved" }).eq("id", payId);
+  load();
+}
+
+async function reject(id, payId) {
+  const reason = document.getElementById("r" + id).value.trim();
+  if (reason.length < 3) { msg.textContent = "Write a reject reason first."; return; }
+  const { error } = await db.from("profiles")
+    .update({ status: "rejected", reject_reason: reason })
+    .eq("id", id);
+  if (error) { msg.textContent = "Error: " + error.message; return; }
+  if (payId) await db.from("payment_requests").update({ status: "rejected" }).eq("id", payId);
+  load();
+}
+
+guard("admin", "../").then(p => { if (p) load(); });
+</script>
+</body>
+</html>
