@@ -1,3 +1,32 @@
+function applyDark(on) {
+  var s = document.getElementById("darkStyle");
+  if (on) {
+    if (!s) {
+      s = document.createElement("style");
+      s.id = "darkStyle";
+      s.textContent = "html{filter:invert(1) hue-rotate(180deg);background:#fff}@media print{html{filter:none!important}}";
+      document.head.appendChild(s);
+    }
+  } else if (s) {
+    s.remove();
+  }
+}
+
+function toggleTheme() {
+  var on = !document.getElementById("darkStyle");
+  applyDark(on);
+  try { localStorage.setItem("theme", on ? "dark" : "light"); } catch (e) {}
+  return on;
+}
+
+(function () {
+  try {
+    if (location.pathname.indexOf("/student/") !== -1 && localStorage.getItem("theme") === "dark") {
+      applyDark(true);
+    }
+  } catch (e) {}
+})();
+
 async function getMyProfile() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) return null;
