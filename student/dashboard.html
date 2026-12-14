@@ -1,1 +1,13 @@
-
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dashboard</title></head>
+<body>
+<h2>Student Dashboard</h2>
+<p id="who">Checking...</p>
+<button onclick="logout()">Logout</button>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+guard("student", "../").then(p => { if (p) document.getElementById("who").textContent = "Welcome, " + p.full_name; });
+</script>
+</body></html>
