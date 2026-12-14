@@ -1,1 +1,35 @@
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account status</title>
+<style>
+body{font-family:sans-serif;background:#f1f5f9;margin:0;padding:16px}
+.card{max-width:420px;margin:auto;background:#fff;padding:20px;border-radius:14px;text-align:center}
+button{padding:12px 20px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:16px}
+</style>
+</head>
+<body>
+<div class="card">
+<h2 id="title">Checking...</h2>
+<p id="text"></p>
+<button onclick="logout()">Logout</button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="js/auth.js"></script>
+<script>
+(async () => {
+  const p = await getMyProfile();
+  if (!p) { location.href = "login.html"; return; }
+  if (whereTo(p, "") !== "waiting.html") { location.href = whereTo(p, ""); return; }
+  const t = document.getElementById("title"), x = document.getElementById("text");
+  if (p.status === "pending") { t.textContent = "Waiting for approval"; x.textContent = "Your payment is being checked. Please come back later."; }
+  else if (p.status === "rejected") { t.textContent = "Registration rejected"; x.textContent = "Reason: " + (p.reject_reason || "Not given") + ". Contact the admin."; }
+  else if (p.status === "blocked") { t.textContent = "Account blocked"; x.textContent = "Contact the admin."; }
+  else { t.textContent = "Access expired"; x.textContent = "Your access period ended. Please renew with the admin."; }
+})();
+</script>
+</body>
+</html>
