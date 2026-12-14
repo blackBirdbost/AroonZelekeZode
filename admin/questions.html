@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage Questions</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 10px}
+select,input,textarea{width:100%;padding:10px;margin-bottom:8px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
+textarea{min-height:70px;font-family:sans-serif}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:12px}
+.q{font-weight:bold;margin-bottom:8px;word-break:break-word}
+.opt{padding:4px 8px;border-radius:6px;font-size:14px;word-break:break-word}
+.opt.right{background:#14532d}
+.meta{font-size:12px;color:#94a3b8;margin-top:6px;word-break:break-word}
+.btns{display:flex;gap:8px;margin-top:10px}
+button{flex:1;padding:10px;border:0;border-radius:8px;font-size:15px;color:#fff;background:#2563eb}
+button.red{background:#dc2626}
+button.green{background:#16a34a}
+button.gray{background:#475569}
+label{font-size:12px;color:#94a3b8;display:block;margin-bottom:2px}
+#msg{color:#fbbf24;font-size:14px;word-break:break-word}
+.wide{width:100%;margin-bottom:10px}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>Manage Questions</h2>
+<select id="subject"><option value="">Loading subjects...</option></select>
+<select id="chapter"><option value="">Select chapter</option></select>
+<select id="kind">
+<option value="quiz">Quiz</option>
+<option value="mid">Mid</option>
+<option value="final">Final</option>
+<option value="tricky">Tricky Questions</option>
+<option value="past">Past Paper</option>
+</select>
+<p id="msg"></p>
+<button class="red wide" id="delAll" style="display:none">Delete ALL questions shown</button>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let subjects = [], rows = [];
+
+async function init() {
+  const { data, error } = await db.from("subjects")
+    .select("id,name,grade,stream,chapters(id,name,position)")
+    .order("grade").order("name");
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  subjects = data;
+  $("subject").innerHTML = '<option value="">Select subject</option>' + data.map(s =>
+    '<option value="' + s.id + '">Grade ' + s.grade + ' - ' + esc(s.name) + (s.stream ? ' (' + esc(s.stream) + ')' : '') + '</option>').join("");
+  const qid = Number(new URLSearchParams(location.search).get("q"));
+  if (qid) loadOne(qid);
+}
+
+$("subject").onchange = () => {
+  const s = subjects.find(x => x.id === Number($("subject").value));
+  const ch = s ? s.chapters.slice().sort((a, b) => a.position - b.position) : [];
+  $("chapter").innerHTML = '<option value="">Select chapter</option>' + ch.map(c =>
+    '<option value="' + c.id + '">' + esc(c.name) + '</option>').join("");
+  rows = []; render();
+};
+$("chapter").onchange = loadList;
+$("kind").onchange = loadList;
+
+async function loadList() {
+  const ch = Number($("chapter").value);
+  if (!ch) { rows = []; render(); return; }
+  $("msg").textContent = "Loading...";
+  const { data, error } = await db.from("questions").select("*").eq("chapter_id", ch).eq("kind", $("kind").value).order("id");
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  rows = data;
+  $("msg").textContent = rows.length + " question(s)";
+  render(true);
+}
+
+async function loadOne(id) {
+  const { data, error } = await db.from("questions").select("*").eq("id", id).maybeSingle();
+  if (error || !data) { $("msg").textContent = "That question was not found (it may have been deleted)."; return; }
+  rows = [data];
+  $("msg").textContent = "Showing the reported question. Pick a subject and chapter above to browse others.";
+  render(false);
+  edit(id);
+}
+
+function render(showDelAll) {
+  $("delAll").style.display = showDelAll && rows.length ? "block" : "none";
+  const list = $("list");
+  list.innerHTML = "";
+  rows.forEach(q => {
+    const d = document.createElement("div");
+    d.className = "card";
+    d.id = "q" + q.id;
+    d.innerHTML = view(q);
+    list.appendChild(d);
+  });
+}
+
+function view(q) {
+  const o = [["A", q.option_a], ["B", q.option_b], ["C", q.option_c], ["D", q.option_d]];
+  return '<div class="q">' + esc(q.question) + '</div>' +
+    o.map(x => '<div class="opt' + (q.answer === x[0] ? ' right' : '') + '">' + x[0] + ') ' + esc(x[1]) + '</div>').join("") +
+    (q.explanation ? '<div class="meta">Explanation: ' + esc(q.explanation) + '</div>' : '') +
+    '<div class="meta">Difficulty: ' + esc(q.difficulty || "-") + ' - ID ' + q.id + '</div>' +
+    '<div class="btns"><button data-a="edit" data-id="' + q.id + '">Edit</button><button class="red" data-a="del" data-id="' + q.id + '">Delete</button></div>';
+}
+
+function edit(id) {
+  const q = rows.find(x => x.id === id);
+  const card = $("q" + id);
+  if (!q || !card) return;
+  card.innerHTML =
+    '<label>Question</label><textarea id="eq">' + esc(q.question) + '</textarea>' +
+    '<label>Option A</label><input id="ea" value="' + esc(q.option_a) + '">' +
+    '<label>Option B</label><input id="eb" value="' + esc(q.option_b) + '">' +
+    '<label>Option C</label><input id="ec" value="' + esc(q.option_c) + '">' +
+    '<label>Option D</label><input id="ed" value="' + esc(q.option_d) + '">' +
+    '<label>Correct answer</label><select id="ean">' + ["A", "B", "C", "D"].map(l => '<option' + (q.answer === l ? ' selected' : '') + '>' + l + '</option>').join("") + '</select>' +
+    '<label>Explanation (optional)</label><textarea id="eex">' + esc(q.explanation || "") + '</textarea>' +
+    '<label>Difficulty</label><select id="edi"><option value="">-</option>' + ["Easy", "Medium", "Hard"].map(l => '<option' + (q.difficulty === l ? ' selected' : '') + '>' + l + '</option>').join("") + '</select>' +
+    '<div class="btns"><button class="green" data-a="save" data-id="' + id + '">Save</button><button class="gray" data-a="cancel" data-id="' + id + '">Cancel</button></div>';
+}
+
+async function save(id) {
+  const f = {
+    question: $("eq").value.trim(),
+    option_a: $("ea").value.trim(),
+    option_b: $("eb").value.trim(),
+    option_c: $("ec").value.trim(),
+    option_d: $("ed").value.trim(),
+    answer: $("ean").value,
+    explanation: $("eex").value.trim() || null,
+    difficulty: $("edi").value || null
+  };
+  if (!f.question || !f.option_a || !f.option_b || !f.option_c || !f.option_d) {
+    $("msg").textContent = "Question and all four options are required.";
+    return;
+  }
+  const { error } = await db.from("questions").update(f).eq("id", id);
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  const i = rows.findIndex(x => x.id === id);
+  rows[i] = Object.assign(rows[i], f);
+  $("q" + id).innerHTML = view(rows[i]);
+  $("msg").textContent = "Saved.";
+}
+
+$("list").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const id = Number(b.dataset.id), a = b.dataset.a;
+  if (a === "edit") edit(id);
+  else if (a === "cancel") $("q" + id).innerHTML = view(rows.find(x => x.id === id));
+  else if (a === "save") { b.disabled = true; await save(id); b.disabled = false; }
+  else if (a === "del") {
+    if (!confirm("Delete this question?")) return;
+    const { error } = await db.from("questions").delete().eq("id", id);
+    if (error) { $("msg").textContent = "Error: " + error.message; return; }
+    rows = rows.filter(x => x.id !== id);
+    $("q" + id).remove();
+    $("msg").textContent = "Deleted. " + rows.length + " left.";
+  }
+});
+
+$("delAll").onclick = async () => {
+  const ch = Number($("chapter").value);
+  if (!ch || !rows.length) return;
+  if (!confirm("Delete ALL " + rows.length + " questions of this type in this chapter? This cannot be undone.")) return;
+  const { error } = await db.from("questions").delete().eq("chapter_id", ch).eq("kind", $("kind").value);
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  rows = []; render();
+  $("msg").textContent = "All deleted.";
+};
+
+guard("admin", "../").then(p => { if (p) init(); });
+</script>
+</body>
+</html>
