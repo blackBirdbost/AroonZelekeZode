@@ -53,7 +53,7 @@ function rating(p) {
 async function load(p) {
   const { data, error } = await db
     .from("results")
-    .select("*, chapters(name, subjects(name))")
+    .select("*, chapters(name, subjects(name)), subjects(name)")
     .eq("user_id", p.id)
     .order("created_at", { ascending: false })
     .limit(100);
@@ -73,7 +73,10 @@ async function load(p) {
     let title, sub;
     if (r.kind === "weak") { title = "Weak areas retry"; sub = "Mixed questions"; }
     else if (r.kind === "bookmarks") { title = "Bookmarked questions"; sub = "Mixed questions"; }
-    else {
+    else if (r.mode === "mock") {
+      title = r.subjects ? r.subjects.name : "Deleted subject";
+      sub = "Mock exam - all chapters";
+    } else {
       title = r.chapters && r.chapters.subjects ? r.chapters.subjects.name : "Deleted subject";
       sub = (r.chapters ? r.chapters.name + " - " : "") + (KIND[r.kind] || r.kind) + " (" + (MODE[r.mode] || r.mode) + ")";
     }
