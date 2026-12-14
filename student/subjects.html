@@ -11,11 +11,12 @@ a.back{color:#2563eb;font-size:14px;text-decoration:none}
 h2{margin:8px 0 4px}
 .sub{color:#64748b;font-size:14px;margin-bottom:12px}
 .item{display:block;width:100%;text-align:left;background:#fff;border:0;border-radius:12px;padding:14px;margin-bottom:10px;font-size:16px;color:#0f172a;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.item small{display:block;color:#64748b;font-size:13px;margin-top:3px}
-.kind{display:flex;justify-content:space-between;align-items:center;background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;text-decoration:none;color:#0f172a;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.kind.off{opacity:.45;pointer-events:none}
-.pill{background:#2563eb;color:#fff;border-radius:20px;padding:3px 10px;font-size:13px}
-.kind.off .pill{background:#94a3b8}
+.kind{display:flex;justify-content:space-between;align-items:center;background:#fff;border-radius:12px;padding:12px 14px;margin-bottom:10px;color:#0f172a;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.kind.off{opacity:.45}
+.kind.off a{pointer-events:none}
+.pill{background:#64748b;color:#fff;border-radius:20px;padding:2px 9px;font-size:12px;margin-left:6px}
+.go{display:inline-block;padding:7px 11px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-size:13px;margin-left:5px}
+.go.ex{background:#7c3aed}
 #msg{color:#b45309;font-size:14px}
 </style>
 </head>
@@ -107,11 +108,14 @@ async function showKinds(c) {
   $("msg").textContent = "";
   KINDS.forEach((k, i) => {
     const n = counts[i].count || 0;
-    const a = document.createElement("a");
-    a.className = "kind" + (n ? "" : " off");
-    a.href = "practice.html?chapter=" + c.id + "&kind=" + k[0];
-    a.innerHTML = "<span>" + esc(k[1]) + "</span><span class='pill'>" + n + "</span>";
-    $("list").appendChild(a);
+    const row = document.createElement("div");
+    row.className = "kind" + (n ? "" : " off");
+    const qs = "?chapter=" + c.id + "&kind=" + k[0];
+    row.innerHTML =
+      "<span>" + esc(k[1]) + "<span class='pill'>" + n + "</span></span>" +
+      "<span><a class='go' href='practice.html" + qs + "'>Practice</a>" +
+      "<a class='go ex' href='exam.html" + qs + "'>Exam</a></span>";
+    $("list").appendChild(row);
   });
 }
 
