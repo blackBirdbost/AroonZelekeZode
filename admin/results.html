@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results Analytics</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 12px}
+select,input{width:100%;padding:10px;margin-bottom:8px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.stat{background:#1e293b;border-radius:12px;padding:12px;text-align:center}
+.stat b{display:block;font-size:22px;color:#38bdf8}
+.stat span{font-size:12px;color:#94a3b8}
+button{width:100%;padding:12px;border:0;border-radius:8px;font-size:15px;color:#fff;background:#16a34a;margin-bottom:12px}
+button:disabled{background:#475569}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:10px}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.name{font-weight:bold;font-size:16px;word-break:break-word}
+.score{font-weight:bold;font-size:16px;color:#38bdf8;white-space:nowrap}
+.meta{font-size:13px;color:#94a3b8;margin-top:4px;word-break:break-word}
+#msg{color:#fbbf24;font-size:14px;margin-bottom:10px;word-break:break-word}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>Results Analytics</h2>
+
+<input id="search" placeholder="Filter by student name, school, or subject">
+<select id="gradeFilter">
+<option value="">All grades</option>
+<option value="9">Grade 9</option>
+<option value="10">Grade 10</option>
+<option value="11">Grade 11</option>
+<option value="12">Grade 12</option>
+</select>
+<select id="kindFilter">
+<option value="">All types</option>
+<option value="quiz">Quiz</option>
+<option value="mid">Mid</option>
+<option value="final">Final</option>
+<option value="tricky">Tricky Questions</option>
+<option value="past">Past Paper</option>
+<option value="mock">Mock Exam</option>
+</select>
+
+<div class="grid">
+<div class="stat"><b id="stCount">-</b><span>Attempts</span></div>
+<div class="stat"><b id="stAvg">-</b><span>Average %</span></div>
+<div class="stat"><b id="stHigh">-</b><span>Highest %</span></div>
+<div class="stat"><b id="stPass">-</b><span>50%+ Pass Rate</span></div>
+</div>
+
+<button id="exportBtn" disabled>Export CSV (Excel compatible)</button>
+<p id="msg">Loading...</p>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/utils.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let rows = [], filtered = [];
+
+function pctOf(r) {
+  if (typeof r.percentage === "number") return Number(r.percentage);
+  if (typeof r.score_pct === "number") return Number(r.score_pct);
+  const total = Number(r.total_questions || r.total || 0);
+  const correct = Number(r.correct_count ?? r.score ?? 0);
+  return total > 0 ? Math.round((correct / total) * 100) : 0;
+}
+
+function csvCell(v) {
+  const s = String(v ?? "").replace(/"/g, '""');
+  return '"' + s + '"';
+}
+
+function exportCsv() {
+  if (!filtered.length) return;
+  const headers = ["Date", "Student", "School", "Grade", "Stream", "Subject", "Chapter", "Type", "Percentage", "Rating"];
+  const lines = [headers.map(csvCell).join(",")];
+  filtered.forEach(r => {
+    const p = r.profiles || {};
+    const pct = pctOf(r);
+    lines.push([
+      formatDateTimeShort(r.created_at),
+      p.full_name || r.student_name || "",
+      p.school || "",
+      p.grade || "",
+      p.stream || "",
+      r.subject_name || r.subject || "",
+      r.chapter_name || r.chapter || "",
+      r.kind || r.mode || "",
+      pct + "%",
+      getRating(pct)
+    ].map(csvCell).join(","));
+  });
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "aroon-exam-results.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function render() {
+  const q = $("search").value.trim().toLowerCase();
+  const g = $("gradeFilter").value;
+  const k = $("kindFilter").value;
+
+  filtered = rows.filter(r => {
+    const p = r.profiles || {};
+    const gradeMatch = !g || String(p.grade ?? "") === g;
+    const kindMatch = !k || String(r.kind || r.mode || "").toLowerCase() === k;
+    const text = [p.full_name, p.school, r.subject_name, r.subject, r.chapter_name, r.chapter, r.kind, r.mode]
+      .join(" ").toLowerCase();
+    return gradeMatch && kindMatch && (!q || text.includes(q));
+  });
+
+  $("exportBtn").disabled = filtered.length === 0;
+  $("stCount").textContent = filtered.length;
+
+  if (!filtered.length) {
+    $("stAvg").textContent = "0%";
+    $("stHigh").textContent = "0%";
+    $("stPass").textContent = "0%";
+    $("msg").textContent = "No matching results.";
+    $("list").innerHTML = "";
+    return;
+  }
+
+  const pcts = filtered.map(pctOf);
+  const avg = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length);
+  const high = Math.max.apply(null, pcts);
+  const pass = Math.round((pcts.filter(x => x >= 50).length / pcts.length) * 100);
+
+  $("stAvg").textContent = avg + "%";
+  $("stHigh").textContent = high + "%";
+  $("stPass").textContent = pass + "%";
+  $("msg").textContent = filtered.length + " result(s) shown";
+
+  $("list").innerHTML = filtered.map(r => {
+    const p = r.profiles || {};
+    const pct = pctOf(r);
+    const sub = r.subject_name || r.subject || "General";
+    const ch = r.chapter_name || r.chapter || "All chapters";
+    const kind = r.kind || r.mode || "exam";
+    return '<div class="card">' +
+      '<div class="top"><div class="name">' + escapeHtml(p.full_name || "Student") + '</div><div class="score">' + pct + '% (' + escapeHtml(getRating(pct)) + ')</div></div>' +
+      '<div class="meta">' + escapeHtml(p.school || "-") + (p.grade ? ' &bull; Grade ' + escapeHtml(p.grade) : '') + (p.stream ? ' (' + escapeHtml(p.stream) + ')' : '') + '</div>' +
+      '<div class="meta">' + escapeHtml(sub) + ' &bull; ' + escapeHtml(ch) + ' &bull; ' + escapeHtml(kind) + '</div>' +
+      '<div class="meta">' + escapeHtml(formatDateTimeShort(r.created_at)) + '</div>' +
+      '</div>';
+  }).join("");
+}
+
+async function load() {
+  $("msg").textContent = "Loading...";
+  let res = await db.from("results")
+    .select("*, profiles(full_name, school, grade, stream)")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (res.error) {
+    res = await db.from("results").select("*").order("created_at", { ascending: false }).limit(500);
+  }
+  if (res.error) {
+    $("msg").textContent = "Error: " + res.error.message;
+    return;
+  }
+  rows = res.data || [];
+  render();
+}
+
+$("search").oninput = render;
+$("gradeFilter").onchange = render;
+$("kindFilter").onchange = render;
+$("exportBtn").onclick = exportCsv;
+
+guard("admin", "../").then(p => { if (p) load(); });
+</script>
+</body>
+</html>
