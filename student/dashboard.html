@@ -10,12 +10,20 @@ body{font-family:sans-serif;background:#f1f5f9;margin:0;padding:14px}
 .top{background:#2563eb;color:#fff;border-radius:14px;padding:18px;text-align:center}
 .top h2{margin:0 0 6px;font-size:20px}
 .badge{display:inline-block;background:rgba(255,255,255,.2);border-radius:20px;padding:4px 12px;font-size:13px;margin:3px}
+.stats{display:flex;gap:10px;margin-top:12px}
+.box{flex:1;background:#fff;border-radius:12px;padding:12px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.ring svg{display:block;margin:auto}
+.rl{font-size:12px;color:#64748b;margin-top:4px}
+.big2{font-size:30px;font-weight:bold;color:#0f172a;margin-top:14px}
 .ann{background:#fffbeb;border-left:4px solid #f59e0b;border-radius:10px;padding:12px;margin-top:12px}
 .ann .t{font-weight:bold;color:#92400e;word-break:break-word}
 .ann .b{font-size:14px;color:#78350f;margin-top:4px;white-space:pre-wrap;word-break:break-word}
 .ann .d{font-size:11px;color:#a16207;margin-top:6px}
 a.big{display:block;background:#fff;border-radius:12px;padding:16px;margin-top:12px;text-decoration:none;color:#0f172a;font-size:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;background:#64748b;color:#fff;font-size:16px}
+a.big small{display:block;color:#64748b;font-size:12px;margin-top:2px}
+a.big.weakbox{border-left:4px solid #dc2626}
+button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;background:#64748b;color:#fff;font-size:16px}
+button.theme{background:#334155}
 </style>
 </head>
 <body>
@@ -25,25 +33,89 @@ button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;backgr
 <span class="badge" id="school"></span>
 <span class="badge" id="grade"></span>
 </div>
+
+<div class="stats">
+<div class="box" id="ring1"></div>
+<div class="box" id="ring2"></div>
+<div class="box"><div class="big2" id="streak">-</div><div class="rl">Day streak</div></div>
+</div>
+
 <div id="anns"></div>
+
 <a class="big" href="subjects.html">Study: subjects and questions</a>
-<a class="big" href="weak.html">Weak areas: retry what you missed</a>
+<a class="big weakbox" href="weak.html">Weak areas<small id="weakText">Retry what you missed</small></a>
 <a class="big" href="bookmarks.html">Bookmarks</a>
 <a class="big" href="history.html">My results</a>
+<a class="big" href="certificate.html">My certificate<small>Your best exam result</small></a>
+
+<button class="theme" id="themeBtn">Dark mode</button>
 <button onclick="logout()">Logout</button>
 </div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../config.js"></script>
 <script src="../js/auth.js"></script>
 <script>
+const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function ring(pct, label, color) {
+  const c = 2 * Math.PI * 36;
+  const off = c * (1 - pct / 100);
+  return '<div class="ring"><svg viewBox="0 0 90 90" width="90" height="90">' +
+    '<circle cx="45" cy="45" r="36" fill="none" stroke="#e2e8f0" stroke-width="9"/>' +
+    '<circle cx="45" cy="45" r="36" fill="none" stroke="' + color + '" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + off + '" transform="rotate(-90 45 45)"/>' +
+    '<text x="45" y="50" text-anchor="middle" font-size="18" font-weight="bold" fill="#0f172a">' + pct + '%</text></svg>' +
+    '<div class="rl">' + label + '</div></div>';
+}
+
+function dayKey(d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+
+function streakOf(results) {
+  const days = new Set(results.map(r => dayKey(new Date(r.created_at))));
+  const d = new Date();
+  if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (days.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+
+function syncThemeLabel() {
+  $("themeBtn").textContent = document.getElementById("darkStyle") ? "Light mode" : "Dark mode";
+}
+$("themeBtn").onclick = () => { toggleTheme(); syncThemeLabel(); };
+syncThemeLabel();
+
 guard("student", "../").then(async p => {
   if (!p) return;
-  document.getElementById("who").textContent = "Welcome, " + p.full_name;
-  document.getElementById("school").textContent = p.school;
-  document.getElementById("grade").textContent = "Grade " + p.grade + (p.stream ? " - " + p.stream : "");
-  const { data } = await db.from("announcements").select("*").eq("active", true).order("created_at", { ascending: false }).limit(3);
-  document.getElementById("anns").innerHTML = (data || []).map(a =>
+  $("who").textContent = "Welcome, " + p.full_name;
+  $("school").textContent = p.school;
+  $("grade").textContent = "Grade " + p.grade + (p.stream ? " - " + p.stream : "");
+
+  const res = await db.from("results").select("percent, created_at, chapter_id").eq("user_id", p.id).order("created_at", { ascending: false }).limit(300);
+  const results = res.data || [];
+
+  const recent = results.slice(0, 20);
+  const avg = recent.length ? Math.round(recent.reduce((a, r) => a + r.percent, 0) / recent.length) : 0;
+  $("ring1").innerHTML = ring(avg, "Average score", "#2563eb");
+
+  let sq = db.from("subjects").select("id, chapters(id)").eq("grade", p.grade);
+  sq = p.stream ? sq.eq("stream", p.stream) : sq.is("stream", null);
+  const subj = await sq;
+  const chapterIds = new Set();
+  (subj.data || []).forEach(s => (s.chapters || []).forEach(c => chapterIds.add(c.id)));
+  const tried = new Set(results.filter(r => r.chapter_id && chapterIds.has(r.chapter_id)).map(r => r.chapter_id));
+  const prog = chapterIds.size ? Math.round(tried.size / chapterIds.size * 100) : 0;
+  $("ring2").innerHTML = ring(prog, "Chapters tried", "#16a34a");
+
+  $("streak").textContent = streakOf(results);
+
+  const weak = await db.rpc("get_weak_questions");
+  const wn = weak.data ? weak.data.length : 0;
+  $("weakText").textContent = wn ? wn + " question(s) to retry" : "No weak questions. Great!";
+
+  const an = await db.from("announcements").select("*").eq("active", true).order("created_at", { ascending: false }).limit(3);
+  $("anns").innerHTML = (an.data || []).map(a =>
     '<div class="ann"><div class="t">' + esc(a.title) + '</div><div class="b">' + esc(a.body) + '</div><div class="d">' + new Date(a.created_at).toLocaleDateString() + '</div></div>'
   ).join("");
 });
