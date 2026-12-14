@@ -4,19 +4,59 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admin</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+h2{margin:6px 0}
+#who{color:#94a3b8;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.stat{background:#1e293b;border-radius:12px;padding:14px;text-align:center}
+.stat b{display:block;font-size:26px;color:#38bdf8}
+.stat span{font-size:12px;color:#94a3b8}
+a.link{display:block;background:#1e293b;border-radius:12px;padding:14px;margin-bottom:10px;color:#e2e8f0;text-decoration:none;font-size:16px}
+a.link small{display:block;color:#94a3b8;font-size:12px;margin-top:2px}
+button{width:100%;margin-top:6px;padding:12px;border:0;border-radius:8px;background:#475569;color:#fff;font-size:16px}
+</style>
 </head>
 <body>
 <h2>Admin Dashboard</h2>
 <p id="who">Checking...</p>
-<p><a href="approvals.html">Pending approvals</a></p>
-<p><a href="upload.html">Upload questions</a></p>
+<div class="grid">
+<div class="stat"><b id="sPending">-</b><span>Pending</span></div>
+<div class="stat"><b id="sApproved">-</b><span>Approved</span></div>
+<div class="stat"><b id="sBlocked">-</b><span>Blocked</span></div>
+<div class="stat"><b id="sQuestions">-</b><span>Questions</span></div>
+<div class="stat"><b id="sResults">-</b><span>Results taken</span></div>
+<div class="stat"><b id="sReports">-</b><span>Open reports</span></div>
+</div>
+<a class="link" href="approvals.html">Pending approvals<small>Approve or reject new students</small></a>
+<a class="link" href="students.html">Students<small>Block, renew, reset password, delete</small></a>
+<a class="link" href="upload.html">Upload questions<small>Paste and save questions</small></a>
 <button onclick="logout()">Logout</button>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../config.js"></script>
 <script src="../js/auth.js"></script>
 <script>
-guard("admin", "../").then(p => {
-  if (p) document.getElementById("who").textContent = "Welcome, " + p.full_name;
+const $ = id => document.getElementById(id);
+const count = q => q.then(r => r.count ?? 0).catch(() => 0);
+guard("admin", "../").then(async p => {
+  if (!p) return;
+  $("who").textContent = "Welcome, " + p.full_name;
+  const head = { count: "exact", head: true };
+  const [pe, ap, bl, qu, re, rp] = await Promise.all([
+    count(db.from("profiles").select("id", head).eq("role", "student").eq("status", "pending")),
+    count(db.from("profiles").select("id", head).eq("role", "student").eq("status", "approved")),
+    count(db.from("profiles").select("id", head).eq("role", "student").eq("status", "blocked")),
+    count(db.from("questions").select("id", head)),
+    count(db.from("results").select("id", head)),
+    count(db.from("reports").select("id", head).eq("status", "open"))
+  ]);
+  $("sPending").textContent = pe;
+  $("sApproved").textContent = ap;
+  $("sBlocked").textContent = bl;
+  $("sQuestions").textContent = qu;
+  $("sResults").textContent = re;
+  $("sReports").textContent = rp;
 });
 </script>
 </body>
