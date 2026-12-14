@@ -1,1 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 12px}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:12px}
+.t{font-weight:bold}
+.d{font-size:13px;color:#94a3b8;margin:4px 0 10px}
+.state{font-size:14px;margin-bottom:10px}
+button{width:100%;padding:12px;border:0;border-radius:8px;font-size:16px;color:#fff;background:#2563eb}
+button.off{background:#dc2626}
+button.on{background:#16a34a}
+#msg{color:#fbbf24;font-size:14px;word-break:break-word}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>Settings</h2>
+<div class="card">
+<div class="t">Leaderboard</div>
+<div class="d">Shows the top students of each grade and stream, by average Exam and Mock Exam score.</div>
+<div class="state" id="state">Loading...</div>
+<button id="btn" disabled>...</button>
+</div>
+<p id="msg"></p>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let value = "on";
+
+function paint() {
+  $("state").textContent = "Currently: " + (value === "on" ? "ON (students can see it)" : "OFF (hidden from students)");
+  $("btn").textContent = value === "on" ? "Turn OFF" : "Turn ON";
+  $("btn").className = value === "on" ? "off" : "on";
+  $("btn").disabled = false;
+}
+
+async function load() {
+  const { data, error } = await db.from("settings").select("value").eq("key", "leaderboard").maybeSingle();
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  value = data ? data.value : "on";
+  paint();
+}
+
+$("btn").onclick = async () => {
+  $("btn").disabled = true;
+  const next = value === "on" ? "off" : "on";
+  const { error } = await db.from("settings").update({ value: next }).eq("key", "leaderboard");
+  if (error) { $("msg").textContent = "Error: " + error.message; $("btn").disabled = false; return; }
+  value = next;
+  $("msg").textContent = "Saved.";
+  paint();
+};
+
+guard("admin", "../").then(p => { if (p) load(); });
+</script>
+</body>
+</html>
