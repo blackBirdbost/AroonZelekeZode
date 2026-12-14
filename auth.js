@@ -1,1 +1,29 @@
+async function getMyProfile() {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) return null;
+  const { data } = await db.from("profiles").select("*").eq("id", session.user.id).single();
+  return data;
+}
 
+function whereTo(p, base) {
+  if (p.role === "admin") return base + "admin/index.html";
+  if (p.status !== "approved") return base + "waiting.html";
+  if (p.expires_at && new Date(p.expires_at) < new Date()) return base + "waiting.html";
+  return base + "student/dashboard.html";
+}
+
+// Call on protected pages. need = "admin" or "student". base = "../" or "".
+async function guard(need, base) {
+  const p = await getMyProfile();
+  if (!p) { location.href = base + "login.html"; return null; }
+  if (need === "admin" && p.role !== "admin") { location.href = whereTo(p, base); return null; }
+  if (need === "student" && whereTo(p, base) !== base + "student/dashboard.html") {
+    location.href = whereTo(p, base); return null;
+  }
+  return p;
+}
+
+async function logout() {
+  await db.auth.signOut();
+  location.href = location.pathname.includes("/admin/") || location.pathname.includes("/student/") ? "../login.html" : "login.html";
+}
