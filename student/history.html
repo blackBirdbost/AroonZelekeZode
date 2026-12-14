@@ -40,6 +40,7 @@ h2{margin:8px 0 12px}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const KIND = { quiz: "Quiz", mid: "Mid", final: "Final", tricky: "Tricky", past: "Past Paper" };
+const MODE = { practice: "Practice", exam: "Exam", mock: "Mock", weak: "Weak areas" };
 
 function rating(p) {
   if (p >= 90) return "Excellent";
@@ -69,13 +70,18 @@ async function load(p) {
 
   data.forEach(r => {
     const g = rating(r.percent);
-    const subj = r.chapters && r.chapters.subjects ? r.chapters.subjects.name : "Deleted subject";
-    const chap = r.chapters ? r.chapters.name : "";
+    let title, sub;
+    if (r.kind === "weak") { title = "Weak areas retry"; sub = "Mixed questions"; }
+    else if (r.kind === "bookmarks") { title = "Bookmarked questions"; sub = "Mixed questions"; }
+    else {
+      title = r.chapters && r.chapters.subjects ? r.chapters.subjects.name : "Deleted subject";
+      sub = (r.chapters ? r.chapters.name + " - " : "") + (KIND[r.kind] || r.kind) + " (" + (MODE[r.mode] || r.mode) + ")";
+    }
     const d = document.createElement("div");
     d.className = "row " + g.replace(/ /g, "");
     d.innerHTML =
-      '<div class="l"><div class="t">' + esc(subj) + '</div>' +
-      '<div class="s">' + esc(chap) + ' - ' + esc(KIND[r.kind] || r.kind) + '</div>' +
+      '<div class="l"><div class="t">' + esc(title) + '</div>' +
+      '<div class="s">' + esc(sub) + '</div>' +
       '<div class="s">' + new Date(r.created_at).toLocaleString() + '</div></div>' +
       '<div class="r"><div class="p">' + r.percent + '%</div><div class="g">' + g + '</div><div class="g">' + r.score + '/' + r.total + '</div></div>';
     $("list").appendChild(d);
