@@ -30,11 +30,13 @@ function toggleTheme() {
 async function getMyProfile() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) return null;
-  const { data } = await db.from("profiles").select("*").eq("id", session.user.id).single();
+  const { data, error } = await db.from("profiles").select("*").eq("id", session.user.id).single();
+  if (error) return null;
   return data;
 }
 
 function whereTo(p, base) {
+  if (!p) return base + "login.html";
   if (p.role === "admin") return base + "admin/index.html";
   if (p.status !== "approved") return base + "waiting.html";
   if (p.expires_at && new Date(p.expires_at) < new Date()) return base + "waiting.html";
