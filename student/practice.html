@@ -27,12 +27,13 @@ a.back{color:#2563eb;font-size:14px;text-decoration:none}
 .btn2{display:block;width:100%;text-align:center;box-sizing:border-box;margin-top:10px;padding:13px;border-radius:10px;background:#fff;border:1px solid #2563eb;color:#2563eb;font-size:16px;text-decoration:none}
 .saved{text-align:center;font-size:13px;color:#16a34a;margin-top:10px}
 .saved.bad{color:#b45309}
+.tag{display:inline-block;background:#ede9fe;color:#5b21b6;border-radius:20px;padding:3px 10px;font-size:12px;margin-top:8px}
 #msg{color:#b45309;font-size:14px}
 </style>
 </head>
 <body>
 <div class="wrap">
-<a class="back" href="subjects.html">&larr; Subjects</a>
+<a class="back" id="backLink" href="subjects.html">&larr; Subjects</a>
 <p id="msg">Loading...</p>
 <div id="app"></div>
 </div>
@@ -46,6 +47,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const params = new URLSearchParams(location.search);
 const chapterId = Number(params.get("chapter"));
 const kind = params.get("kind");
+const weakMode = params.get("weak") === "1";
+const bmMode = params.get("bookmarks") === "1";
 let me = null, qs = [], i = 0, score = 0, answered = false, marked = new Set();
 
 function shuffle(a) {
@@ -65,10 +68,27 @@ function rating(p) {
 }
 
 async function start() {
-  if (!chapterId || !kind) { $("msg").textContent = "Open a chapter from the Subjects page."; return; }
-  const { data, error } = await db.from("questions").select("*").eq("chapter_id", chapterId).eq("kind", kind);
+  let data = [], error = null;
+  if (weakMode) {
+    $("backLink").href = "weak.html";
+    $("backLink").textContent = "\u2190 Weak areas";
+    const r = await db.rpc("get_weak_questions");
+    data = r.data || []; error = r.error;
+  } else if (bmMode) {
+    $("backLink").href = "bookmarks.html";
+    $("backLink").textContent = "\u2190 Bookmarks";
+    const r = await db.from("bookmarks").select("questions(*)").eq("user_id", me.id);
+    data = (r.data || []).map(x => x.questions).filter(Boolean); error = r.error;
+  } else {
+    if (!chapterId || !kind) { $("msg").textContent = "Open a chapter from the Subjects page."; return; }
+    const r = await db.from("questions").select("*").eq("chapter_id", chapterId).eq("kind", kind);
+    data = r.data || []; error = r.error;
+  }
   if (error) { $("msg").textContent = "Error: " + error.message; return; }
-  if (!data.length) { $("msg").textContent = "No questions here yet."; return; }
+  if (!data.length) {
+    $("msg").textContent = weakMode ? "No weak questions right now. Great job!" : bmMode ? "No bookmarked questions yet." : "No questions here yet.";
+    return;
+  }
   const bm = await db.from("bookmarks").select("question_id").eq("user_id", me.id);
   marked = new Set((bm.data || []).map(x => x.question_id));
   qs = shuffle(data.slice());
@@ -100,7 +120,9 @@ function pick(letter) {
   if (answered) return;
   answered = true;
   const q = qs[i];
-  if (letter === q.answer) score++;
+  const ok = letter === q.answer;
+  if (ok) score++;
+  db.from("answer_log").insert({ user_id: me.id, question_id: q.id, correct: ok }).then(() => {});
   document.querySelectorAll(".opt").forEach(b => {
     b.disabled = true;
     if (b.dataset.l === q.answer) b.classList.add("right");
@@ -136,21 +158,23 @@ async function report() {
 
 async function finish() {
   const pct = Math.round(score / qs.length * 100);
+  const label = weakMode ? "Weak areas retry" : bmMode ? "Bookmarked questions" : "";
   $("app").innerHTML =
     '<div class="card"><div class="big">' + pct + '%</div>' +
     '<div class="rate">' + rating(pct) + '</div>' +
-    '<div style="text-align:center;color:#475569">You got ' + score + ' of ' + qs.length + ' correct</div></div>' +
+    '<div style="text-align:center;color:#475569">You got ' + score + ' of ' + qs.length + ' correct</div>' +
+    (label ? '<div style="text-align:center"><span class="tag">' + label + '</span></div>' : '') + '</div>' +
     '<div class="saved" id="saved">Saving result...</div>' +
     '<button class="next" id="again">Practice again</button>' +
     '<a class="btn2" href="history.html">My results</a>' +
-    '<a class="btn2" href="subjects.html">Back to subjects</a>';
+    '<a class="btn2" href="dashboard.html">Dashboard</a>';
   $("again").onclick = () => { qs = shuffle(qs); i = 0; score = 0; show(); };
   try {
     const r = await db.from("results").insert({
       user_id: me.id,
-      chapter_id: chapterId,
-      kind: kind,
-      mode: "practice",
+      chapter_id: chapterId || null,
+      kind: weakMode ? "weak" : bmMode ? "bookmarks" : kind,
+      mode: weakMode ? "weak" : "practice",
       score: score,
       total: qs.length,
       percent: pct
