@@ -97,38 +97,41 @@ $("f").addEventListener("submit", async e => {
   $("btn").disabled = true;
   $("msg").textContent = "Please wait...";
   const grade = Number($("grade").value);
-  const { data, error } = await db.auth.signUp({
-    email: $("email").value.trim(),
-    password: $("password").value,
-    options: { data: {
-      full_name: $("fullName").value.trim(),
-      age: $("age").value,
-      gender: $("gender").value,
-      phone: $("phone").value,
-      school: $("school").value.trim(),
-      grade: grade,
-      stream: grade >= 11 ? $("stream").value : ""
-    } }
-  });
-  if (error) {
-    $("msg").textContent = "Could not register. This email or phone may already be used.";
+  try {
+    const { data, error } = await db.auth.signUp({
+      email: $("email").value.trim(),
+      password: $("password").value,
+      options: { data: {
+        full_name: $("fullName").value.trim(),
+        age: $("age").value,
+        gender: $("gender").value,
+        phone: $("phone").value,
+        school: $("school").value.trim(),
+        grade: grade,
+        stream: grade >= 11 ? $("stream").value : "",
+        transaction_id: extractTx($("paymsg").value),
+        payment_message: $("paymsg").value.trim()
+      } }
+    });
+    if (error) {
+      $("msg").textContent = "Could not register: the email, phone number or Transaction ID may already be used. (" + error.message + ")";
+      $("btn").disabled = false;
+      return;
+    }
+    if (data.user && data.user.identities && data.user.identities.length === 0) {
+      $("msg").textContent = "This email is already registered.";
+      $("btn").disabled = false;
+      return;
+    }
+    await db.auth.signOut();
+    $("bName").textContent = $("fullName").value.trim();
+    $("bSchool").textContent = $("school").value.trim();
+    $("formBox").style.display = "none";
+    $("done").style.display = "block";
+  } catch (err) {
+    $("msg").textContent = "Error: " + err.message;
     $("btn").disabled = false;
-    return;
   }
-  const { error: pe } = await db.from("payment_requests").insert({
-    user_id: data.user.id,
-    transaction_id: extractTx($("paymsg").value),
-    message_text: $("paymsg").value.trim()
-  });
-  await db.auth.signOut();
-  if (pe) {
-    $("msg").textContent = "Account created, but this Transaction ID was already used. Contact admin.";
-    return;
-  }
-  $("bName").textContent = $("fullName").value.trim();
-  $("bSchool").textContent = $("school").value.trim();
-  $("formBox").style.display = "none";
-  $("done").style.display = "block";
 });
 check();
 </script>
