@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exam Results</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 4px;word-break:break-word}
+.sub{color:#94a3b8;font-size:13px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.stat{background:#1e293b;border-radius:12px;padding:12px;text-align:center}
+.stat b{display:block;font-size:22px;color:#38bdf8}
+.stat span{font-size:12px;color:#94a3b8}
+.row{background:#1e293b;border-radius:10px;padding:12px;margin-bottom:8px}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.nm{font-weight:bold;word-break:break-word}
+.sc{font-size:12px;color:#94a3b8;margin-top:2px;word-break:break-word}
+.p{font-weight:bold;font-size:20px;flex-shrink:0}
+.tag{display:inline-block;padding:2px 10px;border-radius:20px;font-size:12px;color:#fff;margin-top:6px}
+.ok{background:#16a34a}.run{background:#d97706}.late{background:#dc2626}.none{background:#475569}
+button{margin-top:8px;padding:8px 12px;border:0;border-radius:8px;font-size:13px;color:#fff;background:#475569}
+#msg{color:#fbbf24;font-size:14px;word-break:break-word}
+</style>
+</head>
+<body>
+<a href="exams.html">&larr; Exams</a>
+<h2 id="title">Exam results</h2>
+<div class="sub" id="info"></div>
+<p id="msg">Loading...</p>
+<div class="grid" id="stats"></div>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const examId = Number(new URLSearchParams(location.search).get("exam"));
+let exam = null;
+
+function rating(p) {
+  if (p >= 90) return "Excellent";
+  if (p >= 80) return "Very Good";
+  if (p >= 65) return "Good";
+  if (p >= 50) return "Fair";
+  return "Needs Improvement";
+}
+
+async function load() {
+  const ex = await db.from("exams").select("*, subjects(name, grade, stream)").eq("id", examId).maybeSingle();
+  if (ex.error || !ex.data) { $("msg").textContent = "Exam not found."; return; }
+  exam = ex.data;
+  const s = exam.subjects || {};
+  $("title").textContent = exam.title;
+  $("info").textContent = s.name + " - Grade " + s.grade + (s.stream ? " (" + s.stream + ")" : "") + " - " + exam.duration_minutes + " min";
+
+  const at = await db.from("exam_attempts").select("*, profiles(full_name, school)").eq("exam_id", examId);
+  if (at.error) { $("msg").textContent = "Error: " + at.error.message; return; }
+  let pq = db.from("profiles").select("id, full_name, school").eq("role", "student").eq("status", "approved").eq("grade", s.grade);
+  pq = s.stream ? pq.eq("stream", s.stream) : pq.is("stream", null);
+  const pr = await pq;
+  if (pr.error) { $("msg").textContent = "Error: " + pr.error.message; return; }
+
+  const byUser = {};
+  at.data.forEach(a => { byUser[a.user_id] = a; });
+  const rows = [];
+  at.data.forEach(a => rows.push({ a: a, name: a.profiles ? a.profiles.full_name : "Unknown", school: a.profiles ? a.profiles.school : "" }));
+  pr.data.forEach(p => { if (!byUser[p.id]) rows.push({ a: null, name: p.full_name, school: p.school }); });
+
+  const rank = r => !r.a ? 2 : (r.a.submitted_at ? 0 : 1);
+  rows.sort((x, y) => rank(x) - rank(y) || ((y.a && y.a.percent) || 0) - ((x.a && x.a.percent) || 0) || x.name.localeCompare(y.name));
+
+  const submitted = at.data.filter(a => a.submitted_at);
+  const avg = submitted.length ? Math.round(submitted.reduce((t, a) => t + a.percent, 0) / submitted.length) : 0;
+  $("msg").textContent = rows.length ? "" : "No eligible students yet.";
+  $("stats").innerHTML =
+    '<div class="stat"><b>' + pr.data.length + '</b><span>Eligible students</span></div>' +
+    '<div class="stat"><b>' + at.data.length + '</b><span>Started</span></div>' +
+    '<div class="stat"><b>' + submitted.length + '</b><span>Submitted</span></div>' +
+    '<div class="stat"><b>' + avg + '%</b><span>Average score</span></div>';
+
+  const now = Date.now();
+  $("list").innerHTML = rows.map(r => {
+    const a = r.a;
+    let right = "", tag = '<span class="tag none">Not taken</span>', btn = "", sub = esc(r.school);
+    if (a && a.submitted_at) {
+      right = '<div class="p">' + a.percent + '%</div>';
+      tag = '<span class="tag ok">' + rating(a.percent) + ' (' + a.score + '/' + a.total + ')</span>';
+      sub += " - " + new Date(a.submitted_at).toLocaleString();
+    } else if (a) {
+      const lim = Math.min(new Date(a.started_at).getTime() + exam.duration_minutes * 60000, new Date(exam.ends_at).getTime()) + 60000;
+      tag = now > lim ? '<span class="tag late">Time over, not submitted</span>' : '<span class="tag run">In progress</span>';
+      sub += " - started " + new Date(a.started_at).toLocaleString();
+    }
+    if (a) btn = '<br><button data-u="' + a.user_id + '">Allow retake</button>';
+    return '<div class="row"><div class="top"><div><div class="nm">' + esc(r.name) + '</div><div class="sc">' + sub + '</div></div>' + right + '</div>' + tag + btn + '</div>';
+  }).join("");
+}
+
+$("list").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (!confirm("Allow this student to take the exam again? Their current attempt and score will be deleted.")) return;
+  b.disabled = true;
+  const u = b.dataset.u;
+  const r1 = await db.from("results").delete().eq("exam_id", examId).eq("user_id", u);
+  if (r1.error) { $("msg").textContent = "Error: " + r1.error.message; b.disabled = false; return; }
+  const r2 = await db.from("exam_attempts").delete().eq("exam_id", examId).eq("user_id", u);
+  if (r2.error) { $("msg").textContent = "Error: " + r2.error.message; b.disabled = false; return; }
+  load();
+});
+
+guard("admin", "../").then(p => {
+  if (!p) return;
+  if (!examId) { $("msg").textContent = "Open this page from the Exams list."; return; }
+  load();
+});
+</script>
+</body>
+</html>
