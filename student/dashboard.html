@@ -9,6 +9,9 @@ body{font-family:sans-serif;background:#f1f5f9;margin:0;padding:14px}
 .wrap{max-width:460px;margin:auto}
 .top{background:#2563eb;color:#fff;border-radius:14px;padding:18px;text-align:center}
 .top h2{margin:0 0 6px;font-size:20px}
+.avatar{width:88px;height:88px;border-radius:50%;margin:0 auto 10px;background:#1d4ed8;color:#fff;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:bold;overflow:hidden;border:4px solid #fff;text-decoration:none}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.edit{display:block;color:#dbeafe;font-size:12px;text-decoration:none;margin-bottom:8px}
 .badge{display:inline-block;background:rgba(255,255,255,.2);border-radius:20px;padding:4px 12px;font-size:13px;margin:3px}
 .stats{display:flex;gap:10px;margin-top:12px}
 .box{flex:1;background:#fff;border-radius:12px;padding:12px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -30,6 +33,8 @@ button.theme{background:#334155}
 <body>
 <div class="wrap">
 <div class="top">
+<a class="avatar" id="avatar" href="profile.html"></a>
+<a class="edit" href="profile.html">Change photo</a>
 <h2 id="who">Checking...</h2>
 <span class="badge" id="school"></span>
 <span class="badge" id="grade"></span>
@@ -90,11 +95,24 @@ function syncThemeLabel() {
 $("themeBtn").onclick = () => { toggleTheme(); syncThemeLabel(); };
 syncThemeLabel();
 
+async function showAvatar(p) {
+  const el = $("avatar");
+  el.textContent = p.full_name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
+  if (!p.avatar_path) return;
+  const s = await db.storage.from("avatars").createSignedUrl(p.avatar_path, 3600);
+  if (s.error || !s.data) return;
+  const img = new Image();
+  img.alt = "";
+  img.onload = () => { el.textContent = ""; el.appendChild(img); };
+  img.src = s.data.signedUrl;
+}
+
 guard("student", "../").then(async p => {
   if (!p) return;
   $("who").textContent = "Welcome, " + p.full_name;
   $("school").textContent = p.school;
   $("grade").textContent = "Grade " + p.grade + (p.stream ? " - " + p.stream : "");
+  showAvatar(p);
 
   const res = await db.from("results").select("percent, created_at, chapter_id").eq("user_id", p.id).order("created_at", { ascending: false }).limit(300);
   const results = res.data || [];
