@@ -14,11 +14,14 @@ select{margin-bottom:10px}
 .head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .sname{font-weight:bold;font-size:17px;word-break:break-word}
 .meta{font-size:12px;color:#94a3b8;margin-top:2px}
+.acts{display:flex;gap:6px;flex-shrink:0}
 .ch{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px;margin-top:8px;background:#0f172a;border-radius:8px;font-size:14px}
 .ch span{word-break:break-word;min-width:0}
 button{padding:8px 12px;border:0;border-radius:8px;font-size:14px;color:#fff;background:#2563eb;flex-shrink:0}
 button.gray{background:#475569}
 button.green{background:#16a34a}
+button.red{background:#dc2626}
+button:disabled{opacity:.5}
 .edit{display:flex;gap:6px;width:100%;flex-wrap:wrap}
 .edit input{flex:1 1 100%}
 .edit button{flex:1}
@@ -29,7 +32,7 @@ button.green{background:#16a34a}
 <body>
 <a href="index.html">&larr; Dashboard</a>
 <h2>Subjects and Chapters</h2>
-<div class="hint">Tap Rename to change a name. Questions, results and exams stay connected.</div>
+<div class="hint">Rename changes only the name. Delete removes the subject with all its chapters, questions and exams.</div>
 <select id="grade">
 <option value="">All grades</option>
 <option value="9">Grade 9</option>
@@ -68,7 +71,8 @@ function render() {
     return '<div class="card" id="s' + s.id + '">' +
       '<div class="head" id="sh' + s.id + '"><div><div class="sname">' + esc(s.name) + '</div>' +
       '<div class="meta">Grade ' + s.grade + (s.stream ? ' - ' + esc(s.stream) : '') + ' - ' + chs.length + ' chapter(s)</div></div>' +
-      '<button data-a="es" data-id="' + s.id + '">Rename</button></div>' +
+      '<div class="acts"><button data-a="es" data-id="' + s.id + '">Rename</button>' +
+      '<button class="red" data-a="ds" data-id="' + s.id + '">Delete</button></div></div>' +
       chs.map(c =>
         '<div class="ch" id="c' + c.id + '"><span>' + esc(c.name) + '</span><button data-a="ec" data-id="' + c.id + '" data-s="' + s.id + '">Rename</button></div>'
       ).join("") + '</div>';
@@ -130,6 +134,31 @@ $("list").addEventListener("click", async e => {
     if (r.error) { setMsg("Error: " + r.error.message); b.disabled = false; return; }
     setMsg("Chapter renamed.");
     await load();
+  } else if (a === "ds") {
+    const s = subjects.find(x => x.id === id);
+    b.disabled = true;
+    const chIds = (s.chapters || []).map(c => c.id);
+    let qn = 0;
+    if (chIds.length) {
+      const qr = await db.from("questions").select("id", { count: "exact", head: true }).in("chapter_id", chIds);
+      qn = qr.count || 0;
+    }
+    const er = await db.from("exams").select("id", { count: "exact", head: true }).eq("subject_id", id);
+    const en = er.count || 0;
+    const typed = prompt(
+      "DELETE SUBJECT: " + s.name + " (Grade " + s.grade + ")\n\n" +
+      "This permanently deletes:\n" +
+      "- " + chIds.length + " chapter(s)\n" +
+      "- " + qn + " practice question(s)\n" +
+      "- " + en + " scheduled exam(s) with their questions and attempts\n\n" +
+      "This cannot be undone.\n\nType the subject name to confirm:"
+    );
+    if (typed === null) { b.disabled = false; return; }
+    if (typed.trim() !== s.name) { setMsg("The name did not match. Nothing was deleted."); b.disabled = false; return; }
+    const r = await db.from("subjects").delete().eq("id", id);
+    if (r.error) { setMsg("Error: " + r.error.message); b.disabled = false; return; }
+    await load();
+    setMsg("Subject deleted: " + s.name);
   }
 });
 
