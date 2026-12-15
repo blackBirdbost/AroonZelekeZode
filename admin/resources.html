@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Resources</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 10px}
+label{display:block;margin-top:10px;font-size:14px;color:#94a3b8}
+input,select{width:100%;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:12px}
+.item{display:flex;gap:10px;align-items:center;background:#1e293b;border-radius:12px;padding:12px;margin-bottom:10px}
+.ico{width:44px;height:44px;border-radius:10px;background:#dc2626;color:#fff;font-weight:bold;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.info{flex:1;min-width:0}
+.t{font-weight:bold;word-break:break-word}
+.s{font-size:12px;color:#94a3b8;margin-top:2px;word-break:break-word}
+.btns{display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+button{padding:8px 12px;border:0;border-radius:8px;font-size:14px;color:#fff;background:#2563eb}
+button.red{background:#dc2626}
+button.main{width:100%;margin-top:14px;padding:12px;font-size:16px;background:#16a34a}
+button:disabled{opacity:.5}
+h3{margin:18px 0 8px;font-size:16px;color:#94a3b8}
+#msg{color:#fbbf24;font-size:14px;word-break:break-word}
+.hint{font-size:12px;color:#94a3b8;margin-top:6px}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>PDF Resources</h2>
+
+<div class="card">
+<label>Subject
+<select id="subject"><option value="">Loading...</option></select></label>
+<label>Title
+<input id="title" maxlength="120" placeholder="e.g. Chapter 1 Notes"></label>
+<label>PDF file
+<input type="file" id="file" accept="application/pdf,.pdf"></label>
+<div class="hint">PDF only, up to 20 MB. If a subject is missing, create it first by uploading questions or an exam.</div>
+<button class="main" id="up">Upload PDF</button>
+</div>
+
+<p id="msg"></p>
+<h3 id="listTitle">Uploaded PDFs</h3>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const MAX = 20 * 1024 * 1024;
+let items = [];
+
+function setMsg(t) { $("msg").textContent = t; }
+function size(n) {
+  if (!n) return "";
+  return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+}
+function uid() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2);
+}
+
+async function loadSubjects() {
+  const { data, error } = await db.from("subjects").select("id, name, grade, stream").order("grade").order("name");
+  if (error) { setMsg("Error: " + error.message); return; }
+  $("subject").innerHTML = '<option value="">Select subject</option>' + data.map(s =>
+    '<option value="' + s.id + '">Grade ' + s.grade + ' - ' + esc(s.name) + (s.stream ? ' (' + esc(s.stream) + ')' : '') + '</option>').join("");
+}
+
+async function loadList() {
+  const { data, error } = await db.from("resources")
+    .select("*, subjects(name, grade, stream)")
+    .order("created_at", { ascending: false });
+  if (error) { setMsg("Error: " + error.message); return; }
+  items = data;
+  $("listTitle").textContent = "Uploaded PDFs (" + data.length + ")";
+  $("list").innerHTML = data.map(r => {
+    const s = r.subjects || {};
+    return '<div class="item"><div class="ico">PDF</div><div class="info"><div class="t">' + esc(r.title) + '</div>' +
+      '<div class="s">' + esc(s.name) + ' - Grade ' + esc(s.grade) + (s.stream ? ' (' + esc(s.stream) + ')' : '') + ' - ' + size(r.file_size) + '</div></div>' +
+      '<div class="btns"><button data-a="open" data-id="' + r.id + '">Open</button><button class="red" data-a="del" data-id="' + r.id + '">Delete</button></div></div>';
+  }).join("");
+}
+
+async function isPdf(file) {
+  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  return String.fromCharCode.apply(null, head) === "%PDF-";
+}
+
+$("up").onclick = async () => {
+  setMsg("");
+  const subject = Number($("subject").value);
+  const title = $("title").value.trim();
+  const file = $("file").files[0];
+  if (!subject || !title || !file) { setMsg("Choose a subject, write a title and pick a PDF file."); return; }
+  if (file.size > MAX) { setMsg("The file is larger than 20 MB."); return; }
+  if (!/\.pdf$/i.test(file.name) || !(await isPdf(file))) { setMsg("This is not a valid PDF file."); return; }
+  $("up").disabled = true;
+  setMsg("Uploading... please wait.");
+  const path = subject + "/" + uid() + ".pdf";
+  const up = await db.storage.from("resources").upload(path, file, { contentType: "application/pdf", upsert: false });
+  if (up.error) { setMsg("Upload failed: " + up.error.message); $("up").disabled = false; return; }
+  const ins = await db.from("resources").insert({ subject_id: subject, title: title, file_path: path, file_size: file.size });
+  if (ins.error) {
+    await db.storage.from("resources").remove([path]);
+    setMsg("Error: " + ins.error.message);
+    $("up").disabled = false;
+    return;
+  }
+  $("title").value = "";
+  $("file").value = "";
+  setMsg("Uploaded.");
+  $("up").disabled = false;
+  loadList();
+};
+
+$("list").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const r = items.find(x => x.id === Number(b.dataset.id));
+  if (!r) return;
+  if (b.dataset.a === "open") {
+    const w = window.open("", "_blank");
+    const s = await db.storage.from("resources").createSignedUrl(r.file_path, 3600);
+    if (s.error) { if (w) w.close(); setMsg("Error: " + s.error.message); return; }
+    if (w) w.location = s.data.signedUrl; else location.href = s.data.signedUrl;
+  } else {
+    if (!confirm("Delete this PDF: " + r.title + "?")) return;
+    b.disabled = true;
+    const d = await db.from("resources").delete().eq("id", r.id);
+    if (d.error) { setMsg("Error: " + d.error.message); b.disabled = false; return; }
+    const f = await db.storage.from("resources").remove([r.file_path]);
+    setMsg(f.error ? "Removed from the list, but the file could not be deleted: " + f.error.message : "Deleted.");
+    loadList();
+  }
+});
+
+guard("admin", "../").then(async p => {
+  if (!p) return;
+  await loadSubjects();
+  loadList();
+});
+</script>
+</body>
+  </html>
