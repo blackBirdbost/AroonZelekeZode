@@ -22,6 +22,7 @@ body{font-family:sans-serif;background:#f1f5f9;margin:0;padding:14px}
 a.big{display:block;background:#fff;border-radius:12px;padding:16px;margin-top:12px;text-decoration:none;color:#0f172a;font-size:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 a.big small{display:block;color:#64748b;font-size:12px;margin-top:2px}
 a.big.weakbox{border-left:4px solid #dc2626}
+a.big.examBox{border-left:4px solid #7c3aed}
 button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;background:#64748b;color:#fff;font-size:16px}
 button.theme{background:#334155}
 </style>
@@ -42,7 +43,8 @@ button.theme{background:#334155}
 
 <div id="anns"></div>
 
-<a class="big" href="subjects.html">Study: subjects and questions</a>
+<a class="big examBox" href="exams.html">Exams<small id="examText">Timed exams from your teacher</small></a>
+<a class="big" href="subjects.html">Study: subjects and practice</a>
 <a class="big weakbox" href="weak.html">Weak areas<small id="weakText">Retry what you missed</small></a>
 <a class="big" href="bookmarks.html">Bookmarks</a>
 <a class="big" href="history.html">My results</a>
@@ -114,6 +116,16 @@ guard("student", "../").then(async p => {
   const weak = await db.rpc("get_weak_questions");
   const wn = weak.data ? weak.data.length : 0;
   $("weakText").textContent = wn ? wn + " question(s) to retry" : "No weak questions. Great!";
+
+  const ex = await db.rpc("get_my_exams");
+  if (ex.data && ex.data.length) {
+    const off = new Date(ex.data[0].server_now).getTime() - Date.now();
+    const n = Date.now() + off;
+    const openNow = ex.data.filter(e => e.question_count > 0 && n >= new Date(e.starts_at).getTime() && n < new Date(e.ends_at).getTime() && (e.attempt_status === null || e.attempt_status === "running")).length;
+    $("examText").textContent = openNow ? openNow + " exam(s) open now" : "No exam open right now";
+  } else {
+    $("examText").textContent = "No exams yet";
+  }
 
   const an = await db.from("announcements").select("*").eq("active", true).order("created_at", { ascending: false }).limit(3);
   $("anns").innerHTML = (an.data || []).map(a =>
