@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exam Questions</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 4px;word-break:break-word}
+h3{margin:18px 0 8px;font-size:16px;color:#94a3b8}
+.sub{color:#94a3b8;font-size:13px;margin-bottom:10px}
+label{display:block;margin-top:10px;font-size:14px;color:#94a3b8}
+input,textarea{width:100%;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
+textarea{min-height:180px;font-family:monospace;font-size:14px}
+.chk{display:flex;align-items:center;gap:8px;margin-top:12px}
+.chk input{width:auto;margin:0}
+button{width:100%;margin-top:10px;padding:12px;border:0;border-radius:8px;font-size:16px;color:#fff;background:#2563eb}
+button.save{background:#16a34a}
+button.gray{background:#475569}
+button:disabled{background:#475569}
+.or{text-align:center;color:#64748b;margin:12px 0 0;font-size:13px}
+.q{background:#1e293b;border-radius:10px;padding:12px;margin-top:10px;font-size:14px;border-left:4px solid #16a34a}
+.q.bad{border-left-color:#dc2626}
+.q .t{font-weight:bold;margin-bottom:6px;word-break:break-word}
+.opt{padding:3px 6px;border-radius:6px;word-break:break-word}
+.opt.right{background:#14532d}
+.err{color:#f87171;margin-top:6px}
+.ex{color:#94a3b8;margin-top:6px;font-style:italic;word-break:break-word}
+.del{background:#dc2626;margin-top:8px;padding:8px;font-size:14px}
+#msg{color:#fbbf24;font-size:14px;word-break:break-word}
+#summary{margin-top:12px;font-size:14px;color:#94a3b8}
+.hint{font-size:12px;color:#94a3b8;margin-top:6px}
+</style>
+</head>
+<body>
+<a href="exams.html">&larr; Exams</a>
+<h2 id="title">Exam questions</h2>
+<div class="sub" id="info"></div>
+
+<h3>Add questions</h3>
+<label>Upload a CSV file
+<input type="file" id="csvFile" accept=".csv,text/csv,text/plain"></label>
+<div class="hint">Columns: question, option_a, option_b, option_c, option_d, answer, explanation (explanation can be empty).</div>
+<div class="or">- or -</div>
+<label>Paste questions
+<textarea id="paste" placeholder="Q: Question text?
+A) ... B) ... C) ... D) ...
+Answer: B
+Explanation: (optional)"></textarea></label>
+<button id="previewBtn">Preview pasted text</button>
+<div class="chk"><input type="checkbox" id="replace"><span>Replace all current questions of this exam</span></div>
+<div id="summary"></div>
+<div id="preview"></div>
+<button class="save" id="saveBtn" disabled>Save valid questions</button>
+<p id="msg"></p>
+
+<h3 id="listTitle">Current questions</h3>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/parser.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const examId = Number(new URLSearchParams(location.search).get("exam"));
+let parsed = [], current = [];
+function setMsg(t) { $("msg").textContent = t; }
+
+function parseCSV(text) {
+  text = text.replace(/^\uFEFF/, "");
+  const first = text.split(/\r?\n/)[0] || "";
+  const delim = first.split(";").length > first.split(",").length ? ";" : ",";
+  const rows = [];
+  let row = [], f = "", inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; }
+      else f += c;
+    } else {
+      if (c === '"') inQ = true;
+      else if (c === delim) { row.push(f); f = ""; }
+      else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; }
+      else if (c !== "\r") f += c;
+    }
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim() !== ""));
+}
+
+function csvToQuestions(text) {
+  const rows = parseCSV(text);
+  if (rows.length < 2) { setMsg("The CSV has no data rows."); return []; }
+  if (rows.length - 1 > 2000) { setMsg("Too many rows (limit 2000)."); return []; }
+  const key = h => h.toLowerCase().replace(/[^a-z]/g, "");
+  const idx = {};
+  rows[0].forEach((h, i) => {
+    const k = key(h);
+    if (k === "question" || k === "q") idx.question = i;
+    else if (k === "a" || k === "optiona") idx.a = i;
+    else if (k === "b" || k === "optionb") idx.b = i;
+    else if (k === "c" || k === "optionc") idx.c = i;
+    else if (k === "d" || k === "optiond") idx.d = i;
+    else if (k === "answer" || k === "correct" || k === "correctanswer") idx.answer = i;
+    else if (k === "explanation") idx.explanation = i;
+  });
+  const missing = ["question", "a", "b", "c", "d", "answer"].filter(n => idx[n] === undefined);
+  if (missing.length) { setMsg("Missing column(s): " + missing.join(", ")); return []; }
+  const get = (r, k) => idx[k] === undefined ? "" : String(r[idx[k]] ?? "").trim();
+  return rows.slice(1).map(r => {
+    const errors = [];
+    const q = { question: get(r, "question"), a: get(r, "a"), b: get(r, "b"), c: get(r, "c"), d: get(r, "d"), explanation: get(r, "explanation"), answer: "", errors: errors };
+    const am = get(r, "answer").match(/^\(?([A-Da-d])\)?\.?$/);
+    if (am) q.answer = am[1].toUpperCase(); else errors.push("Answer must be A, B, C or D");
+    if (!q.question) errors.push("Question text is empty");
+    if (!q.a || !q.b || !q.c || !q.d) errors.push("An option is empty");
+    return q;
+  });
+}
+
+$("csvFile").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  setMsg("");
+  if (file.size > 1024 * 1024) { setMsg("File is too large (limit 1 MB)."); e.target.value = ""; return; }
+  try { parsed = csvToQuestions(await file.text()); render(); }
+  catch (err) { setMsg("Could not read the file: " + err.message); }
+  e.target.value = "";
+};
+
+$("previewBtn").onclick = () => { setMsg(""); parsed = parseQuestions($("paste").value); render(); };
+
+function render() {
+  const list = $("preview");
+  list.innerHTML = "";
+  const good = parsed.filter(q => q.errors.length === 0).length;
+  $("summary").textContent = parsed.length ? good + " valid, " + (parsed.length - good) + " with errors (errors are not saved)" : "No questions found.";
+  $("saveBtn").disabled = good === 0;
+  parsed.slice(0, 300).forEach((q, i) => {
+    const d = document.createElement("div");
+    d.className = "q" + (q.errors.length ? " bad" : "");
+    let h = '<div class="t">' + (i + 1) + ". " + esc(q.question) + "</div>";
+    ["a", "b", "c", "d"].forEach(k => {
+      h += '<div class="opt' + (q.answer === k.toUpperCase() ? " right" : "") + '">' + k.toUpperCase() + ") " + esc(q[k]) + "</div>";
+    });
+    if (q.explanation) h += '<div class="ex">' + esc(q.explanation) + "</div>";
+    if (q.errors.length) h += '<div class="err">' + q.errors.map(esc).join("; ") + "</div>";
+    d.innerHTML = h;
+    list.appendChild(d);
+  });
+}
+
+async function loadList() {
+  const { data, error } = await db.from("exam_questions").select("*").eq("exam_id", examId).order("id");
+  if (error) { setMsg("Error: " + error.message); return; }
+  current = data;
+  $("listTitle").textContent = "Current questions (" + data.length + ")";
+  $("list").innerHTML = "";
+  data.forEach((q, i) => {
+    const d = document.createElement("div");
+    d.className = "q";
+    let h = '<div class="t">' + (i + 1) + ". " + esc(q.question) + "</div>";
+    [["A", q.option_a], ["B", q.option_b], ["C", q.option_c], ["D", q.option_d]].forEach(o => {
+      h += '<div class="opt' + (q.answer === o[0] ? " right" : "") + '">' + o[0] + ") " + esc(o[1]) + "</div>";
+    });
+    if (q.explanation) h += '<div class="ex">' + esc(q.explanation) + "</div>";
+    h += '<button class="del" data-id="' + q.id + '">Delete</button>';
+    d.innerHTML = h;
+    $("list").appendChild(d);
+  });
+}
+
+$("list").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (!confirm("Delete this question?")) return;
+  const r = await db.from("exam_questions").delete().eq("id", Number(b.dataset.id));
+  if (r.error) { setMsg("Error: " + r.error.message); return; }
+  setMsg("Deleted.");
+  loadList();
+});
+
+$("saveBtn").onclick = async () => {
+  const good = parsed.filter(q => q.errors.length === 0);
+  if (!good.length) return;
+  $("saveBtn").disabled = true;
+  setMsg("Saving...");
+  try {
+    const oldIds = $("replace").checked ? current.map(x => x.id) : [];
+    const rows = good.map(q => ({
+      exam_id: examId, question: q.question, option_a: q.a, option_b: q.b, option_c: q.c, option_d: q.d,
+      answer: q.answer, explanation: q.explanation || null
+    }));
+    for (let i = 0; i < rows.length; i += 100) {
+      const r = await db.from("exam_questions").insert(rows.slice(i, i + 100));
+      if (r.error) throw r.error;
+    }
+    for (let i = 0; i < oldIds.length; i += 100) {
+      const r = await db.from("exam_questions").delete().in("id", oldIds.slice(i, i + 100));
+      if (r.error) throw r.error;
+    }
+    const skipped = parsed.length - good.length;
+    $("paste").value = "";
+    parsed = [];
+    $("preview").innerHTML = "";
+    $("summary").textContent = "";
+    $("saveBtn").disabled = true;
+    setMsg("Saved " + rows.length + " question(s)." + (oldIds.length ? " Replaced " + oldIds.length + " old." : "") + (skipped ? " Skipped " + skipped + " invalid." : ""));
+    loadList();
+  } catch (err) {
+    setMsg("Error: " + err.message);
+    $("saveBtn").disabled = false;
+  }
+};
+
+guard("admin", "../").then(async p => {
+  if (!p) return;
+  if (!examId) { setMsg("Open this page from the Exams list."); return; }
+  const { data, error } = await db.from("exams").select("*, subjects(name, grade, stream)").eq("id", examId).maybeSingle();
+  if (error || !data) { setMsg("Exam not found."); return; }
+  $("title").textContent = data.title;
+  const s = data.subjects || {};
+  $("info").textContent = s.name + " - Grade " + s.grade + (s.stream ? " (" + s.stream + ")" : "") + " - " + data.duration_minutes + " min";
+  loadList();
+});
+</script>
+</body>
+</html>
