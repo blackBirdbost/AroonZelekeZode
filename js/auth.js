@@ -4,7 +4,7 @@ function applyDark(on) {
     if (!s) {
       s = document.createElement("style");
       s.id = "darkStyle";
-      s.textContent = "html{filter:invert(1) hue-rotate(180deg);background:#fff}@media print{html{filter:none!important}}";
+      s.textContent = "html{filter:invert(1) hue-rotate(180deg);background:#fff}html img,html video{filter:invert(1) hue-rotate(180deg)}@media print{html,html img{filter:none!important}}";
       document.head.appendChild(s);
     }
   } else if (s) {
@@ -30,13 +30,11 @@ function toggleTheme() {
 async function getMyProfile() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) return null;
-  const { data, error } = await db.from("profiles").select("*").eq("id", session.user.id).single();
-  if (error) return null;
+  const { data } = await db.from("profiles").select("*").eq("id", session.user.id).single();
   return data;
 }
 
 function whereTo(p, base) {
-  if (!p) return base + "login.html";
   if (p.role === "admin") return base + "admin/index.html";
   if (p.status !== "approved") return base + "waiting.html";
   if (p.expires_at && new Date(p.expires_at) < new Date()) return base + "waiting.html";
