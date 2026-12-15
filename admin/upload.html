@@ -241,6 +241,7 @@ $("saveBtn").onclick = async () => {
   if (!good.length) return;
   $("saveBtn").disabled = true;
   setMsg("Saving...");
+  let newChapterId = null;
   try {
     let sq = db.from("subjects").select("id").eq("name", subject).eq("grade", grade);
     sq = stream ? sq.eq("stream", stream) : sq.is("stream", null);
@@ -259,12 +260,15 @@ $("saveBtn").onclick = async () => {
       const r = await db.from("chapters").insert({ subject_id: s.id, name: chapter, position: (cnt.count || 0) + 1 }).select("id").single();
       if (r.error) throw r.error;
       c = r.data;
+      newChapterId = c.id;
     }
 
     const kind = $("kind").value;
+    let oldIds = [];
     if ($("replace").checked) {
-      const del = await db.from("questions").delete().eq("chapter_id", c.id).eq("kind", kind);
-      if (del.error) throw del.error;
+      const old = await db.from("questions").select("id").eq("chapter_id", c.id).eq("kind", kind);
+      if (old.error) throw old.error;
+      oldIds = old.data.map(x => x.id);
     }
 
     const rows = good.map(q => ({
@@ -284,12 +288,18 @@ $("saveBtn").onclick = async () => {
       if (ins.error) throw ins.error;
     }
 
+    for (let i = 0; i < oldIds.length; i += 100) {
+      const del = await db.from("questions").delete().in("id", oldIds.slice(i, i + 100));
+      if (del.error) throw del.error;
+    }
+
     const skipped = parsed.length - good.length;
     $("paste").value = "";
     parsed = [];
     clearPreview();
-    setMsg("Saved " + rows.length + " questions." + (skipped ? " Skipped " + skipped + " invalid." : ""));
+    setMsg("Saved " + rows.length + " questions." + (oldIds.length ? " Replaced " + oldIds.length + " old." : "") + (skipped ? " Skipped " + skipped + " invalid." : ""));
   } catch (err) {
+    if (newChapterId) await db.from("chapters").delete().eq("id", newChapterId);
     setMsg("Error: " + err.message);
     $("saveBtn").disabled = false;
   }
