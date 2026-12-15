@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exams</title>
+<style>
+body{font-family:sans-serif;background:#f1f5f9;margin:0;padding:14px}
+.wrap{max-width:460px;margin:auto}
+a.back{color:#2563eb;font-size:14px;text-decoration:none}
+h2{margin:8px 0 12px}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.t{font-weight:bold;font-size:17px;word-break:break-word}
+.s{font-size:13px;color:#64748b;margin-top:3px;word-break:break-word}
+.tag{display:inline-block;padding:2px 10px;border-radius:20px;font-size:12px;color:#fff;margin-top:8px}
+.open{background:#16a34a}.up{background:#d97706}.closed{background:#64748b}.done{background:#2563eb}
+.res{margin-top:8px;font-size:15px;color:#0f172a}
+.res b{font-size:24px}
+.go{display:block;text-align:center;margin-top:10px;padding:12px;border-radius:10px;background:#7c3aed;color:#fff;text-decoration:none;font-size:16px}
+#msg{color:#b45309;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="dashboard.html">&larr; Dashboard</a>
+<h2>Exams</h2>
+<p id="msg">Loading...</p>
+<div id="list"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function rating(p) {
+  if (p >= 90) return "Excellent";
+  if (p >= 80) return "Very Good";
+  if (p >= 65) return "Good";
+  if (p >= 50) return "Fair";
+  return "Needs Improvement";
+}
+
+async function load() {
+  const { data, error } = await db.rpc("get_my_exams");
+  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  if (!data.length) { $("msg").textContent = "No exams yet. Your teacher will announce the next one."; return; }
+  $("msg").textContent = "";
+  const offset = new Date(data[0].server_now).getTime() - Date.now();
+  const n = Date.now() + offset;
+  $("list").innerHTML = "";
+  data.forEach(e => {
+    const st = new Date(e.starts_at).getTime(), en = new Date(e.ends_at).getTime();
+    let tag, body = "", btn = "";
+    if (e.attempt_status === "submitted") {
+      tag = ["Submitted", "done"];
+      body = '<div class="res"><b>' + e.percent + '%</b> ' + rating(e.percent) + ' (' + e.score + '/' + e.total + ')</div>';
+    } else if (e.attempt_status === "expired" || (e.attempt_status === "running" && n >= en)) {
+      tag = ["Time over", "closed"];
+      body = '<div class="s">You started but did not submit in time. Contact the admin if this was a mistake.</div>';
+    } else if (e.attempt_status === "running") {
+      tag = ["In progress", "open"];
+      btn = '<a class="go" href="take-exam.html?exam=' + e.id + '">Continue exam</a>';
+    } else if (!e.question_count) {
+      tag = ["Not ready", "up"];
+      body = '<div class="s">Questions are not ready yet.</div>';
+    } else if (n < st) {
+      tag = ["Upcoming", "up"];
+      body = '<div class="s">Opens ' + new Date(e.starts_at).toLocaleString() + '</div>';
+    } else if (n >= en) {
+      tag = ["Closed", "closed"];
+      body = '<div class="s">You did not take this exam.</div>';
+    } else {
+      tag = ["Open now", "open"];
+      btn = '<a class="go" href="take-exam.html?exam=' + e.id + '">Start exam</a>';
+    }
+    const d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML =
+      '<div class="t">' + esc(e.title) + '</div>' +
+      '<div class="s">' + esc(e.subject_name) + ' - ' + e.duration_minutes + ' min - ' + e.question_count + ' questions</div>' +
+      '<div class="s">Closes ' + new Date(e.ends_at).toLocaleString() + '</div>' +
+      '<span class="tag ' + tag[1] + '">' + tag[0] + '</span>' + body + btn;
+    $("list").appendChild(d);
+  });
+}
+
+guard("student", "../").then(p => { if (p) load(); });
+</script>
+</body>
+</html>
