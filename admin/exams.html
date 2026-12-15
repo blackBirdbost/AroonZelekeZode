@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exams</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:14px}
+a{color:#38bdf8}
+h2{margin:6px 0 10px}
+h3{margin:0 0 8px}
+label{display:block;margin-top:10px;font-size:14px;color:#94a3b8}
+input,select{width:100%;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;box-sizing:border-box;font-size:16px}
+input:disabled,select:disabled{opacity:.5}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:12px}
+.t{font-weight:bold;font-size:17px;word-break:break-word}
+.row{font-size:13px;color:#cbd5e1;margin-top:4px;word-break:break-word}
+.tag{display:inline-block;padding:2px 10px;border-radius:20px;font-size:12px;color:#fff;margin-top:6px}
+.open{background:#16a34a}.up{background:#d97706}.closed{background:#64748b}.hid{background:#475569}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.btns a,.btns button{flex:1 1 30%;text-align:center;padding:9px;border:0;border-radius:8px;font-size:14px;color:#fff;background:#2563eb;text-decoration:none;box-sizing:border-box}
+.btns .gray{background:#475569}.btns .red{background:#dc2626}
+button.main{width:100%;margin-top:14px;padding:12px;border:0;border-radius:8px;font-size:16px;color:#fff;background:#16a34a}
+button.main:disabled{background:#475569}
+button.cancel{width:100%;margin-top:8px;padding:12px;border:0;border-radius:8px;font-size:16px;color:#fff;background:#475569}
+#msg{color:#fbbf24;font-size:14px;word-break:break-word}
+.hint{font-size:12px;color:#94a3b8;margin-top:6px}
+</style>
+</head>
+<body>
+<a href="index.html">&larr; Dashboard</a>
+<h2>Exams</h2>
+
+<div class="card">
+<h3 id="formTitle">New exam</h3>
+<label>Title<input id="title" placeholder="e.g. Chemistry Mid Exam" maxlength="120"></label>
+<label>Grade
+<select id="grade"><option value="">Select</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
+<label id="streamBox" style="display:none">Stream
+<select id="stream"><option value="">Select</option><option value="natural">Natural</option><option value="social">Social</option></select></label>
+<label>Subject (type new or pick existing)
+<input id="subject" list="subjectList" placeholder="e.g. Chemistry"></label>
+<datalist id="subjectList"></datalist>
+<label>Opens at<input type="datetime-local" id="starts"></label>
+<label>Closes at<input type="datetime-local" id="ends"></label>
+<label>Duration (minutes)<input type="number" id="dur" min="1" max="300" value="30"></label>
+<div class="hint">Students can start only between Opens and Closes. The timer starts when they press Start, and the Closes time is a hard stop.</div>
+<button class="main" id="saveBtn">Create exam</button>
+<button class="cancel" id="cancelBtn" style="display:none">Cancel edit</button>
+</div>
+
+<p id="msg"></p>
+<div id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const p2 = n => String(n).padStart(2, "0");
+let editing = null, exams = [];
+
+function toInput(iso) {
+  const d = new Date(iso);
+  return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + "T" + p2(d.getHours()) + ":" + p2(d.getMinutes());
+}
+function setMsg(t) { $("msg").textContent = t; }
+
+$("grade").onchange = () => {
+  $("streamBox").style.display = Number($("grade").value) >= 11 ? "block" : "none";
+};
+
+function statusOf(e) {
+  const n = Date.now();
+  if (!e.active) return ["Hidden from students", "hid"];
+  if (n < new Date(e.starts_at)) return ["Upcoming", "up"];
+  if (n < new Date(e.ends_at)) return ["Open now", "open"];
+  return ["Closed", "closed"];
+}
+
+async function load() {
+  const { data, error } = await db.from("exams")
+    .select("*, subjects(name, grade, stream), exam_questions(count)")
+    .order("starts_at", { ascending: false });
+  if (error) { setMsg("Error: " + error.message); return; }
+  exams = data;
+  if (!data.length) setMsg("No exams yet. Create the first one above.");
+  const list = $("list");
+  list.innerHTML = "";
+  data.forEach(e => {
+    const st = statusOf(e);
+    const n = e.exam_questions && e.exam_questions[0] ? e.exam_questions[0].count : 0;
+    const s = e.subjects || {};
+    const d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML =
+      '<div class="t">' + esc(e.title) + '</div>' +
+      '<div class="row">' + esc(s.name) + ' - Grade ' + esc(s.grade) + (s.stream ? ' (' + esc(s.stream) + ')' : '') + '</div>' +
+      '<div class="row">Opens: ' + new Date(e.starts_at).toLocaleString() + '</div>' +
+      '<div class="row">Closes: ' + new Date(e.ends_at).toLocaleString() + '</div>' +
+      '<div class="row">Duration: ' + e.duration_minutes + ' min - ' + n + ' question(s)</div>' +
+      '<span class="tag ' + st[1] + '">' + st[0] + '</span>' +
+      '<div class="btns">' +
+      '<a href="exam-questions.html?exam=' + e.id + '">Questions</a>' +
+      '<a href="exam-results.html?exam=' + e.id + '">Results</a>' +
+      '<button class="gray" data-a="edit" data-id="' + e.id + '">Edit</button>' +
+      '<button class="gray" data-a="toggle" data-id="' + e.id + '">' + (e.active ? "Hide" : "Show") + '</button>' +
+      '<button class="red" data-a="del" data-id="' + e.id + '">Delete</button></div>';
+    list.appendChild(d);
+  });
+}
+
+function resetForm() {
+  editing = null;
+  $("formTitle").textContent = "New exam";
+  $("saveBtn").textContent = "Create exam";
+  $("cancelBtn").style.display = "none";
+  ["title", "starts", "ends"].forEach(id => $(id).value = "");
+  $("dur").value = 30;
+  ["grade", "stream", "subject"].forEach(id => { $(id).disabled = false; });
+}
+
+$("cancelBtn").onclick = () => { resetForm(); setMsg(""); };
+
+$("saveBtn").onclick = async () => {
+  setMsg("");
+  const title = $("title").value.trim();
+  const dur = Number($("dur").value);
+  if (!title || !$("starts").value || !$("ends").value || !dur) { setMsg("Fill the title, both times and the duration."); return; }
+  const s = new Date($("starts").value), e = new Date($("ends").value);
+  if (e <= s) { setMsg("Closes must be after Opens."); return; }
+  if (dur < 1 || dur > 300) { setMsg("Duration must be 1 to 300 minutes."); return; }
+  $("saveBtn").disabled = true;
+  try {
+    if (editing) {
+      const r = await db.from("exams").update({ title: title, starts_at: s.toISOString(), ends_at: e.toISOString(), duration_minutes: dur }).eq("id", editing);
+      if (r.error) throw r.error;
+    } else {
+      const grade = Number($("grade").value);
+      const stream = grade >= 11 ? $("stream").value : null;
+      const subject = $("subject").value.trim();
+      if (!grade || !subject || (grade >= 11 && !stream)) { setMsg("Choose grade, stream and subject."); $("saveBtn").disabled = false; return; }
+      let sq = db.from("subjects").select("id").eq("name", subject).eq("grade", grade);
+      sq = stream ? sq.eq("stream", stream) : sq.is("stream", null);
+      let { data: sub, error: e1 } = await sq.maybeSingle();
+      if (e1) throw e1;
+      if (!sub) {
+        const r = await db.from("subjects").insert({ name: subject, grade: grade, stream: stream }).select("id").single();
+        if (r.error) throw r.error;
+        sub = r.data;
+      }
+      const r = await db.from("exams").insert({ title: title, subject_id: sub.id, starts_at: s.toISOString(), ends_at: e.toISOString(), duration_minutes: dur });
+      if (r.error) throw r.error;
+    }
+    resetForm();
+    setMsg("Saved.");
+    await load();
+  } catch (err) {
+    setMsg("Error: " + err.message);
+  }
+  $("saveBtn").disabled = false;
+};
+
+$("list").addEventListener("click", async ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  const id = Number(b.dataset.id), a = b.dataset.a;
+  const ex = exams.find(x => x.id === id);
+  if (!ex) return;
+  if (a === "edit") {
+    editing = id;
+    $("formTitle").textContent = "Edit exam";
+    $("saveBtn").textContent = "Save changes";
+    $("cancelBtn").style.display = "block";
+    $("title").value = ex.title;
+    $("starts").value = toInput(ex.starts_at);
+    $("ends").value = toInput(ex.ends_at);
+    $("dur").value = ex.duration_minutes;
+    ["grade", "stream", "subject"].forEach(x => { $(x).disabled = true; });
+    window.scrollTo(0, 0);
+  } else if (a === "toggle") {
+    const r = await db.from("exams").update({ active: !ex.active }).eq("id", id);
+    if (r.error) setMsg("Error: " + r.error.message); else load();
+  } else if (a === "del") {
+    if (!confirm("Delete this exam, its questions and all student attempts? This cannot be undone.")) return;
+    const r = await db.from("exams").delete().eq("id", id);
+    if (r.error) setMsg("Error: " + r.error.message); else load();
+  }
+});
+
+guard("admin", "../").then(async p => {
+  if (!p) return;
+  const { data } = await db.from("subjects").select("name");
+  const names = [...new Set((data || []).map(x => x.name))];
+  $("subjectList").innerHTML = names.map(n => '<option value="' + esc(n) + '">').join("");
+  load();
+});
+</script>
+</body>
+</html>
