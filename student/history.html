@@ -21,6 +21,10 @@ h2{margin:8px 0 12px}
 .row .p{font-size:20px;font-weight:bold}
 .row .g{font-size:12px;color:#475569}
 .Excellent .p{color:#16a34a}.VeryGood .p{color:#0d9488}.Good .p{color:#2563eb}.Fair .p{color:#d97706}.NeedsImprovement .p{color:#dc2626}
+.ok{background:#dcfce7;color:#166534;border-radius:10px;padding:12px;margin-bottom:12px;font-size:14px}
+.clear{width:100%;margin-top:18px;padding:13px;border:1px solid #dc2626;border-radius:10px;background:#fff;color:#dc2626;font-size:16px}
+.clear:disabled{opacity:.5}
+.note{font-size:12px;color:#64748b;margin-top:6px;text-align:center}
 #msg{color:#b45309;font-size:14px}
 </style>
 </head>
@@ -28,9 +32,11 @@ h2{margin:8px 0 12px}
 <div class="wrap">
 <a class="back" href="dashboard.html">&larr; Dashboard</a>
 <h2>My Results</h2>
+<div id="ok"></div>
 <div class="stats" id="stats"></div>
 <p id="msg">Loading...</p>
 <div id="list"></div>
+<div id="clearBox"></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -41,6 +47,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const KIND = { quiz: "Quiz", mid: "Mid", final: "Final", tricky: "Tricky", past: "Past Paper" };
 const MODE = { practice: "Practice", exam: "Exam", mock: "Mock", weak: "Weak areas" };
+let me = null;
 
 function rating(p) {
   if (p >= 90) return "Excellent";
@@ -50,11 +57,14 @@ function rating(p) {
   return "Needs Improvement";
 }
 
-async function load(p) {
+async function load() {
+  $("list").innerHTML = "";
+  $("stats").innerHTML = "";
+  $("clearBox").innerHTML = "";
   const { data, error } = await db
     .from("results")
     .select("*, chapters(name, subjects(name)), subjects(name), exams(title)")
-    .eq("user_id", p.id)
+    .eq("user_id", me.id)
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) { $("msg").textContent = "Error: " + error.message; return; }
@@ -92,9 +102,33 @@ async function load(p) {
       '<div class="r"><div class="p">' + r.percent + '%</div><div class="g">' + g + '</div><div class="g">' + r.score + '/' + r.total + '</div></div>';
     $("list").appendChild(d);
   });
+
+  $("clearBox").innerHTML =
+    '<button class="clear" id="clearBtn">Clear my training history</button>' +
+    '<div class="note">Clears practice, mock and weak-area results and your answer record. Scheduled exam results and your bookmarks are kept.</div>';
+  $("clearBtn").onclick = clearHistory;
 }
 
-guard("student", "../").then(p => { if (p) load(p); });
+async function clearHistory() {
+  const ok = confirm(
+    "Clear your entire training history?\n\n" +
+    "This permanently deletes your practice, mock and weak-area results and your answer record, and resets your progress and streak.\n\n" +
+    "Your scheduled exam results and bookmarks are kept.\n\nThis cannot be undone."
+  );
+  if (!ok) return;
+  $("clearBtn").disabled = true;
+  const r = await db.rpc("clear_my_history");
+  if (r.error) {
+    $("msg").textContent = "Error: " + r.error.message;
+    $("clearBtn").disabled = false;
+    return;
+  }
+  $("ok").innerHTML = '<div class="ok">History cleared (' + r.data.results + ' result(s) removed). You can start again from the beginning.</div>';
+  $("msg").textContent = "";
+  load();
+}
+
+guard("student", "../").then(p => { if (p) { me = p; load(); } });
 </script>
 </body>
 </html>
