@@ -16,8 +16,7 @@ h2{margin:8px 0 4px}
 .kind.off{opacity:.45}
 .kind.off a{pointer-events:none}
 .pill{background:#64748b;color:#fff;border-radius:20px;padding:2px 9px;font-size:12px;margin-left:6px}
-.go{display:inline-block;padding:7px 11px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-size:13px;margin-left:5px}
-.go.ex{background:#7c3aed}
+.go{display:inline-block;padding:8px 14px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-size:14px}
 #msg{color:#b45309;font-size:14px}
 </style>
 </head>
@@ -121,8 +120,7 @@ async function showKinds(c) {
     const qs = "?chapter=" + c.id + "&kind=" + k[0];
     row.innerHTML =
       "<span>" + esc(k[1]) + "<span class='pill'>" + n + "</span></span>" +
-      "<span><a class='go' href='practice.html" + qs + "'>Practice</a>" +
-      "<a class='go ex' href='exam.html" + qs + "'>Exam</a></span>";
+      "<a class='go' href='practice.html" + qs + "'>Practice</a>";
     $("list").appendChild(row);
   });
 }
