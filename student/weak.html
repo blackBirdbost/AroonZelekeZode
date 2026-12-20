@@ -4,49 +4,43 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weak Areas</title>
-<style>
-body{font-family:sans-serif;background:#f1f5f9;margin:0;padding:14px}
-.wrap{max-width:460px;margin:auto}
-a.back{color:#2563eb;font-size:14px;text-decoration:none}
-h2{margin:8px 0 12px}
-.big{background:#fff;border-radius:14px;padding:18px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:12px}
-.big b{display:block;font-size:40px;color:#dc2626}
-.go{display:block;text-align:center;padding:13px;border-radius:10px;background:#dc2626;color:#fff;text-decoration:none;font-size:16px;margin-bottom:12px}
-.row{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.row .t{font-size:15px;word-break:break-word}
-.row .s{font-size:12px;color:#64748b}
-.pill{background:#fee2e2;color:#b91c1c;border-radius:20px;padding:3px 10px;font-size:13px;margin-left:10px;flex-shrink:0}
-#msg{color:#b45309;font-size:14px}
-</style>
+<link rel="stylesheet" href="../css/student.css">
+<link rel="stylesheet" href="../css/quiz.css">
 </head>
 <body>
-<div class="wrap">
-<a class="back" href="dashboard.html">&larr; Dashboard</a>
-<h2>Weak Areas</h2>
-<p id="msg">Loading...</p>
-<div id="top"></div>
-<div id="list"></div>
+<div class="wrap coral">
+<div class="bar">
+<a class="back" id="backLink" href="dashboard.html" aria-label="Back to dashboard"></a>
+<div><h1>Weak Areas</h1><div class="sub">Questions you last answered wrong</div></div>
+</div>
+<p class="msg" id="msg"></p>
+<div id="top"><div class="sk"></div></div>
+<div class="grid two" id="list"></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../config.js"></script>
 <script src="../js/auth.js"></script>
+<script src="../js/student-ui.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const THEMES = ["coral", "orange", "purple", "blue", "teal", "pink"];
+$("backLink").innerHTML = SU.icon("back");
 
 async function load() {
   const { data, error } = await db.rpc("get_weak_questions");
-  if (error) { $("msg").textContent = "Error: " + error.message; return; }
+  if (error) { $("top").innerHTML = ""; $("msg").textContent = "Error: " + error.message; return; }
   if (!data.length) {
-    $("msg").textContent = "";
-    $("top").innerHTML = '<div class="big"><b style="color:#16a34a">0</b>No weak questions. Keep practicing!</div>';
+    $("top").innerHTML =
+      '<div class="xcard green"><div class="xhead"><div class="ico">' + SU.icon("check") + '</div>' +
+      '<div class="body"><b>No weak questions</b><span>Keep practicing and stay sharp!</span></div></div></div>';
     return;
   }
-  $("msg").textContent = "";
   $("top").innerHTML =
-    '<div class="big"><b>' + data.length + '</b>question(s) you last answered wrong</div>' +
-    '<a class="go" href="practice.html?weak=1">Retry weak questions</a>';
+    '<div class="xcard coral"><div class="xhead"><div class="ico">' + SU.icon("target") + '</div>' +
+    '<div class="body"><div class="bignum">' + data.length + '</div><span>question(s) you last answered wrong</span></div></div>' +
+    '<a class="btn" href="practice.html?weak=1">Retry weak questions</a></div>';
+
   const byChapter = {};
   data.forEach(q => { byChapter[q.chapter_id] = (byChapter[q.chapter_id] || 0) + 1; });
   const ids = Object.keys(byChapter).map(Number);
@@ -56,8 +50,10 @@ async function load() {
     chapter: c.name,
     n: byChapter[c.id]
   })).sort((a, b) => b.n - a.n);
-  $("list").innerHTML = rows.map(r =>
-    '<div class="row"><div><div class="t">' + esc(r.subject) + '</div><div class="s">' + esc(r.chapter) + '</div></div><span class="pill">' + r.n + '</span></div>'
+  $("list").innerHTML = rows.map((r, i) =>
+    '<div class="m ' + THEMES[i % THEMES.length] + '"><div class="ico">' + SU.icon("layers") + '</div>' +
+    '<div class="body"><b>' + SU.esc(r.subject) + '</b><span>' + SU.esc(r.chapter) + '</span></div>' +
+    '<span class="pill">' + r.n + '</span></div>'
   ).join("");
 }
 
